@@ -7,6 +7,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ARPItem, FornecedorContato } from '@/types';
 import { safeHttpsUrl, convertToPncpAtaLink, convertToPncpEditalLink, convertToPropostaItemLink, formatContatoPlanilha } from '@/lib/links';
 import { Copy, ExternalLink, X } from 'lucide-react';
@@ -51,6 +52,11 @@ export default function ItemDetailsDrawer({ item, onClose, onUpdate, brandStatus
 }
 
 function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, onRetryBrand, uasgProprioOrgao }: Omit<ItemDetailsDrawerProps, 'item'> & { item: ARPItem }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabFromUrl = searchParams.get('detailTab');
+  const activeTab = tabFromUrl === 'fornecedor' || tabFromUrl === 'adesoes' ? tabFromUrl : 'itens';
   const saldo = item.saldoAdesao;
   const saldoConfirmado = !!saldo && (saldo.statusValidacao === 'validado_oficial' || saldo.statusValidacao === 'validado_sem_adesoes') && saldo.quantidadeAceitaCompleta !== false;
   const [contatoConsultado, setContatoConsultado] = useState<FornecedorContato | undefined>(item.contatoFornecedor);
@@ -72,6 +78,13 @@ function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, 
   const contato = contatoConsultado || { cnpj: item.niFornecedor, razaoSocial: item.nomeRazaoSocialFornecedor };
 
   useEffect(() => () => { saldoController.current?.abort(); }, [uasgProprioOrgao]);
+
+  const selectTab = (tab: 'itens' | 'fornecedor' | 'adesoes') => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (tab === 'itens') params.delete('detailTab');
+    else params.set('detailTab', tab);
+    router.replace(`${pathname}?${params.toString()}${window.location.hash}`, { scroll: false });
+  };
 
   const consultarContato = async () => {
     setLoadingContato(true);
@@ -160,7 +173,20 @@ function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, 
         <div><p className="text-sm text-gray-500">Detalhes da ata</p><h2 className="font-semibold text-gray-900">Item {item.numeroItem ? item.numeroItemAta : 'não informado'} · Ata {item.numeroAta || 'não informada'}</h2></div>
         <button onClick={onClose} aria-label="Fechar" className="rounded-lg p-2 hover:bg-gray-100"><X /></button>
       </div>
+      <nav role="tablist" aria-label="Seções dos detalhes da ata" className="sticky top-[73px] z-10 flex overflow-x-auto border-b bg-white px-4">
+        {([
+          ['itens', 'Itens da Ata'],
+          ['fornecedor', 'Fornecedor'],
+          ['adesoes', 'Adesões / Empenhos'],
+        ] as const).map(([tab, label]) => (
+          <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} onClick={() => selectTab(tab)}
+            className={`min-h-12 shrink-0 border-b-2 px-3 text-sm font-medium ${activeTab === tab ? 'border-blue-800 text-blue-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+            {label}
+          </button>
+        ))}
+      </nav>
       <div className="space-y-6 p-6">
+        {activeTab === 'itens' && <>
         <section><div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">Especificações completas</h3><CopyButton value={item.descricaoItem} label="Copiar descrição" /></div><p className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm leading-6 text-gray-700">{item.descricaoItem}</p></section>
         <section className="rounded-xl border p-4">
           <h3 className="font-semibold">Marca informada na compra</h3>
@@ -171,7 +197,13 @@ function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, 
           {brandError && <p role="alert" className="mt-2 text-sm text-red-700">{brandError}</p>}
           <button type="button" onClick={onRetryBrand} disabled={brandStatus === 'loading'} className="mt-3 rounded-md border px-3 py-1 text-sm disabled:opacity-50">Consultar novamente</button>
         </section>
+        <section className="flex flex-wrap gap-2">{[[ata, 'Ata no PNCP'], [edital, 'Edital'], [proposta, 'Proposta']].filter(([url]) => url).map(([url, label]) => <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50"><ExternalLink className="h-4 w-4" />{label}</a>)}</section>
+        </>}
+        {activeTab === 'fornecedor' && <>
         <section className="rounded-xl border p-4"><h3 className="font-semibold">Fornecedor</h3><p className="mt-2 font-medium">{contato.razaoSocial || 'Não informado'}</p><p className="text-sm text-gray-600">CNPJ: {contato.cnpj || 'Não informado'}</p><p className="text-sm text-gray-600">E-mail: {contato.email || 'Não informado'}</p><p className="text-sm text-gray-600">Telefone: {contato.telefone || 'Não informado'}</p>{contatoConsultado?.porteEmpresaNome && <p className="text-sm text-gray-600">Porte: {contatoConsultado.porteEmpresaNome}</p>}{contatoConsultado?.naturezaJuridica && <p className="text-sm text-gray-600">Natureza jurídica: {contatoConsultado.naturezaJuridica}</p>}<div className="mt-3 flex flex-wrap gap-2"><button onClick={consultarContato} disabled={loadingContato} className="rounded-md border px-2 py-1 text-xs font-medium disabled:opacity-50">{loadingContato ? 'Consultando...' : 'Buscar contato'}</button><CopyButton value={contato.cnpj || ''} label="Copiar CNPJ" /><CopyButton value={formatContatoPlanilha(contato)} label="Copiar contato" /></div>{contactError && <p role="alert" className="mt-2 text-sm text-red-700">{contactError}</p>}</section>
+        <RegularidadePanel cnpj={contato.cnpj || ''} situacaoSicaf={item.situacaoSicaf} />
+        </>}
+        {activeTab === 'adesoes' && <>
         <section className="rounded-xl border border-blue-100 bg-blue-50 p-4">
           <h3 className="font-semibold text-blue-950">Saldo para adesão (carona)</h3>
           <p className="mt-1 text-sm text-blue-900">A estimativa considera a regra geral de 50% por órgão e 200% no total. Confirme a quantidade registrada, as condições da ata e eventuais exceções legais com o órgão gerenciador.</p>
@@ -248,9 +280,7 @@ function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, 
           {empenhosError && <p role="alert" className="mt-2 text-sm text-red-700">{empenhosError}</p>}
           {empenhos && (empenhos.length === 0 ? <p className="mt-2 text-sm">Nenhum empenho encontrado para este item.</p> : <ul className="mt-2 max-h-48 space-y-2 overflow-auto text-sm">{empenhos.map((registro, index) => <li key={index}>{registro.unidade || 'Unidade não informada'} · {registro.tipo || 'Tipo não informado'} · Empenhado: {registro.quantidadeEmpenhada ?? 'não informado'} · Saldo: {registro.saldoEmpenho ?? 'não informado'}</li>)}</ul>)}
         </section>
-        <section className="flex flex-wrap gap-2">{[[ata, 'Ata no PNCP'], [edital, 'Edital'], [proposta, 'Proposta']].filter(([url]) => url).map(([url, label]) => <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50"><ExternalLink className="h-4 w-4" />{label}</a>)}</section>
-
-        <RegularidadePanel cnpj={contato.cnpj || ''} situacaoSicaf={item.situacaoSicaf} />
+        </>}
       </div>
     </aside>
   </div>;

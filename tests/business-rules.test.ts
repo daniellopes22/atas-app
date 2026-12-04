@@ -19,7 +19,7 @@ import {
 import type { ARPItem } from '../src/types';
 import { itemSelectionKey } from '../src/lib/itemSelection';
 import { searchSchema, spreadsheetQuerySchema } from '../src/lib/validation';
-import { exportToExcel } from '../src/lib/excelExport';
+import { exportStandardWorkbook, exportToExcel } from '../src/lib/excelExport';
 import { exportToOds } from '../src/lib/odsExport';
 import JSZip from 'jszip';
 import * as ExcelJS from 'exceljs';
@@ -442,11 +442,16 @@ describe('mapeamento de planilhas', () => {
         saldo.statusValidacao = 'validado_sem_adesoes';
         saldo.fonte = 'oficial';
         saldo.saldoDisponivelOrgao = 17;
-        const blob = await exportToExcel([{ ...item, valorUnitarioEstimado: null, saldoAdesao: saldo }], 'consumo');
+        const blob = await exportToExcel([
+          { ...item, valorUnitarioEstimado: null, saldoAdesao: saldo, quantidadeDesejadaAdesao: 7 },
+          { ...item, numeroAta: '00013/2025', numeroAtaRegistroPreco: '00013/2025', numeroItem: '05', numeroItemAta: 5 },
+        ], 'consumo');
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(await blob.arrayBuffer());
         const sheet = workbook.getWorksheet('Atas - Mat. Consumo')!;
         expect(sheet.getCell('A2').value).toBe('Material');
+        expect(sheet.getRow(2).height).toBe(28);
+        expect(sheet.getCell('A2').fill).toMatchObject({ fgColor: { argb: 'FF1E40AF' } });
         expect(sheet.getCell('D3').value).toMatchObject({ formula: 'O3' });
         expect(sheet.getCell('G3').value).toMatchObject({ formula: 'F3*D3' });
         expect(sheet.getCell('O3').value).toMatchObject({ formula: 'N3/2' });
@@ -460,6 +465,26 @@ describe('mapeamento de planilhas', () => {
         expect(sheet.getCell('AA2').value).toBe('Saldo Global Informado pelo Portal');
         expect(sheet.getCell('AC2').value).toBe('Status Regularidade/SICAF');
         expect(sheet.getCell('AC3').value).toBe('Regularidade não verificada');
+        expect(sheet.getCell('AD3').value).toBe(7);
+        expect(sheet.getCell('F3').numFmt).toBe('"R$" #,##0.00');
+        expect(sheet.getCell('A4').fill).toMatchObject({ fgColor: { argb: 'FFF8FAFC' } });
+        expect(sheet.getCell('G5').value).toMatchObject({ formula: 'SUM(G3:G4)' });
+        expect(sheet.autoFilter).toBe('A2:AD4');
+      });
+
+      it('cria o modelo institucional preenchido com a seleção atual', async () => {
+        const blob = await exportStandardWorkbook([{ ...item, quantidadeDesejadaAdesao: 4 }], 'consumo');
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(await blob.arrayBuffer());
+        const sheet = workbook.getWorksheet('Atas - Mat. Consumo')!;
+        expect(workbook.worksheets.map(worksheet => worksheet.name)).toEqual([
+          'Dashboard_Chefia', 'Atas - Mat. Consumo', 'Atas - Mat. Permanente', 'Atas - Contratos',
+        ]);
+        expect(sheet.getCell('A3').value).toBe("'=ITEM PERIGOSO");
+        expect(sheet.getCell('AD2').value).toBe('Qtd. Desejada pelo seu Órgão');
+        expect(sheet.getCell('AD3').value).toBe(4);
+        expect(sheet.getCell('A2').fill).toMatchObject({ fgColor: { argb: 'FF1E40AF' } });
+        expect(sheet.getCell('F3').numFmt).toBe('"R$" #,##0.00');
       });
 
       it('gera ODS com estrutura compatível, fórmulas e novas colunas de saldo', async () => {

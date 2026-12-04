@@ -171,9 +171,9 @@ export default function ExportButtons({
         )}
         <button
           onClick={handleWriteToSpreadsheet}
-          disabled={!isConnected || writeStatus === 'loading'}
+          disabled={writeStatus === 'loading'}
           className="flex items-center gap-2 rounded-lg bg-blue-800 px-4 py-2 text-white transition-colors hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-          title={isConnected ? `Inserir na planilha "${connectedSpreadsheet?.name}"` : 'Conecte uma planilha primeiro'}
+          title={isConnected ? `Inserir na planilha "${connectedSpreadsheet?.name}"` : 'Conectar ou selecionar uma planilha online'}
         >
           {writeStatus === 'loading' ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -182,7 +182,7 @@ export default function ExportButtons({
           ) : (
             <>
               <FileSpreadsheet className="w-4 h-4" />
-              <span>Incluir na planilha</span>
+              <span>{isConnected ? 'Incluir na planilha' : 'Conectar planilha online'}</span>
             </>
           )}
         </button>

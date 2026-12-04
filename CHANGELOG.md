@@ -4,8 +4,12 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 
 ## [Não lançado]
 
+Ainda sem mudanças registradas.
+
+## [0.1.1] - 2026-12-04
+
 ### Adicionado
-- Interface de pesquisa organizada em três etapas, filtros por vigência e ordenação dos resultados.
+- Interface de pesquisa com navegação guiada, filtros por vigência e ordenação dos resultados.
 - Persistência local da seleção e da UASG do órgão no navegador.
 - Consulta de saldo de adesões com limites legais, registros disponíveis no Portal e indicação explícita de estimativas quando a consulta falha.
 - Triagem complementar de fornecedor por fontes públicas e atalhos para emissão/conferência de certidões.
@@ -13,10 +17,14 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 - Exportação local para Excel `.xlsx` e LibreOffice Calc `.ods`.
 - Aplicativo portátil Windows com encerramento local protegido.
 - Verificações automatizadas de qualidade e fluxo de empacotamento Windows.
+- Busca por número de ata e identificador de controle PNCP.
 
 ### Alterado
 - Ações de planilhas agrupadas no cabeçalho; criação de planilha usa formulário no modal.
 - Pesquisa e resultados atualizados para o padrão visual Gov-Clean.
+- Navegação guiada, filtros/paginação na URL e detalhes em painel sem perder a posição dos resultados.
+- Exportação Excel local com estilos profissionais e salvamento direto quando suportado pelo navegador.
+- Inicialização Windows sem janela de console e encerramento com confirmação na interface.
 - Documentação e instruções de contribuição alinhadas às limitações presentes no código.
 
 ### Limitações conhecidas

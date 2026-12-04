@@ -97,6 +97,20 @@ describe('pesquisa no Portal de Compras', () => {
 
   });
 
+  it('permite localizar uma ata pelo número de registro ou controle PNCP', async () => {
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: {
+      resultado: [
+        { numeroAtaRegistroPreco: '00008/2025', descricaoItem: 'Material de escritório' },
+        { numeroAtaRegistroPreco: '00009/2025', numeroControlePncpAta: '00394494000136-1-000918/2025-000004', descricaoItem: 'Material de escritório' },
+      ], totalPaginas: 1, totalRegistros: 2,
+    } });
+
+    const byNumber = await fetchARPItems({ ...filters, palavraChave: '00008/2025' });
+    const byPncpControl = await fetchARPItems({ ...filters, palavraChave: '918/2025' });
+    expect(byNumber.items.map(item => item.numeroAta)).toEqual(['00008/2025']);
+    expect(byPncpControl.items.map(item => item.numeroAta)).toEqual(['00009/2025']);
+  });
+
   it('envia UASG como filtro oficial para a pesquisa', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: { resultado: [], totalPaginas: 0, totalRegistros: 0, paginasRestantes: 0 } });
     await fetchARPItems({ ...filters, codigoUnidadeGerenciadoraFiltro: '153178' });

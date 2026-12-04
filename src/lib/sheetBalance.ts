@@ -7,6 +7,7 @@ export const balanceHeaders = [
   'Saldo Global Informado pelo Portal',
   'Validação do Saldo',
   'Status Regularidade/SICAF',
+  'Qtd. Desejada pelo seu Órgão',
 ];
 
 export function balanceValues(item: ARPItem): Array<string | number> {
@@ -25,5 +26,6 @@ export function balanceValues(item: ARPItem): Array<string | number> {
             ? saldo.uasgProprioOrgao ? 'Consulta concluída — sem adesões' : 'Sem adesões; UASG própria não informada'
             : saldo.uasgProprioOrgao ? 'Consulta oficial concluída' : 'Consulta oficial; UASG própria não informada',
     item.situacaoSicaf ? `SICAF informado na ata: ${item.situacaoSicaf}; regularidade atual não verificada` : 'Regularidade não verificada',
+    item.quantidadeDesejadaAdesao ?? '',
   ];
 }

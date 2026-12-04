@@ -360,6 +360,15 @@ export async function updateExistingXlsx(
       row.insertBefore(cell, after ?? null);
       cells.set(ref, cell);
     }
+    if (!cell.hasAttribute('s')) {
+      for (let templateRow = rowIndex - 1; templateRow >= Math.max(3, rowIndex - 20); templateRow--) {
+        const templateStyle = cells.get(`${colName(col)}${templateRow}`)?.getAttribute('s');
+        if (templateStyle) {
+          cell.setAttribute('s', templateStyle);
+          break;
+        }
+      }
+    }
     while (cell.firstChild) cell.removeChild(cell.firstChild);
     cell.removeAttribute('t');
     const content = text(value);

@@ -159,7 +159,9 @@ export async function fetchARPItems(filters: SearchFilters, options: { local?: b
       const keyword = filters.palavraChave.toLowerCase();
       mappedItems = mappedItems.filter((item: ARPItem) => 
         item.descricaoItem?.toLowerCase().includes(keyword) ||
-        item.marcaModelo?.toLowerCase().includes(keyword)
+        item.marcaModelo?.toLowerCase().includes(keyword) ||
+        item.numeroAta?.toLowerCase().includes(keyword) ||
+        item.numeroControlePncpAta?.toLowerCase().includes(keyword)
       );
     }
 

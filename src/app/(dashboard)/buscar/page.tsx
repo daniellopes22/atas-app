@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useSession, signOut } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SearchForm } from '@/components/SearchForm';
 import ResultsTable from '@/components/ResultsTable';
@@ -12,22 +12,96 @@ import ItemDetailDrawer from '@/components/ItemDetailsDrawer';
 import { ARPItem, ConnectedSpreadsheet, SheetType, SearchFilters } from '@/types';
 import { itemSelectionKey } from '@/lib/itemSelection';
 import { SELECTION_STORAGE_KEY, readSelection, serializeSelection } from '@/lib/selectedStorage';
-import { filterResults, initialResultFilters } from '@/lib/filterResults';
+import { filterResults, initialResultFilters, type ResultFilters } from '@/lib/filterResults';
 import { FilterPills } from '@/components/FilterPills';
 import HealthStatusBanner from '@/components/HealthStatusBanner';
+import { useDashboardShell } from '@/components/DashboardShell';
 import { marcaResponseSchema, saldoAdesaoSchema } from '@/lib/validation';
-import { LogOut, X, FileSpreadsheet, ExternalLink } from 'lucide-react';
+import { getDefaultDateRange, getDefaultValidityRange } from '@/lib/referenceDate';
 
 // Force dynamic rendering for this page
 export const dynamic = 'force-dynamic';
 
+const searchFilterKeys = [
+  'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'uf', 'esfera',
+  'dataVigenciaInicialMin', 'dataVigenciaInicialMax', 'dataVigenciaFinalMin', 'dataVigenciaFinalMax',
+  'apenasVigentesHoje', 'pagina', 'tamanhoPagina',
+];
+
+function searchFilterSignature(params: URLSearchParams): string {
+  return JSON.stringify(searchFilterKeys.map(key => [key, params.get(key) || '']));
+}
+
+function hasSearchFilters(params: URLSearchParams): boolean {
+  return searchFilterKeys.some(key => params.has(key));
+}
+
+function readSearchFilters(params: URLSearchParams, referenceDate: string): SearchFilters {
+  const { min, max } = getDefaultDateRange(referenceDate);
+  const validity = getDefaultValidityRange(referenceDate);
+  const spheres = (params.get('esfera') || 'F').split(',').filter(
+    (value): value is 'F' | 'E' | 'M' => value === 'F' || value === 'E' || value === 'M',
+  );
+  const page = Number(params.get('pagina'));
+  const pageSize = Number(params.get('tamanhoPagina'));
+  return {
+    codigoPdm: params.get('codigoPdm') || '',
+    codigoCatmat: params.get('codigoCatmat') || '',
+    codigoUnidadeGerenciadoraFiltro: params.get('codigoUnidadeGerenciadoraFiltro') || '',
+    palavraChave: params.get('palavraChave') || '',
+    uf: params.get('uf') || '',
+    esfera: spheres.length ? spheres : ['F'],
+    dataVigenciaInicialMin: params.get('dataVigenciaInicialMin') || min,
+    dataVigenciaInicialMax: params.get('dataVigenciaInicialMax') || max,
+    dataVigenciaFinalMin: params.get('dataVigenciaFinalMin') || validity.min,
+    dataVigenciaFinalMax: params.get('dataVigenciaFinalMax') || validity.max,
+    apenasVigentesHoje: params.get('apenasVigentesHoje') !== 'false',
+    pagina: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    tamanhoPagina: [10, 20, 50, 100, 500].includes(pageSize) ? pageSize : 100,
+  };
+}
+
+function writeSearchFilters(params: URLSearchParams, filters: SearchFilters): void {
+  searchFilterKeys.forEach(key => params.delete(key));
+  const textFields: Array<keyof SearchFilters> = [
+    'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'uf',
+    'dataVigenciaInicialMin', 'dataVigenciaInicialMax', 'dataVigenciaFinalMin', 'dataVigenciaFinalMax',
+  ];
+  textFields.forEach(key => {
+    const value = filters[key];
+    if (typeof value === 'string' && value) params.set(key, value);
+  });
+  if (filters.esfera.length) params.set('esfera', filters.esfera.join(','));
+  params.set('apenasVigentesHoje', String(filters.apenasVigentesHoje));
+  params.set('pagina', String(filters.pagina || 1));
+  params.set('tamanhoPagina', String(filters.tamanhoPagina || 100));
+}
+
+function readResultFilters(params: URLSearchParams): ResultFilters {
+  const sort = params.get('resultSort');
+  const validSorts: ResultFilters['sort'][] = [
+    'price', 'price-desc', 'quantity', 'quantity-asc', 'balance', 'balance-asc', 'validity', 'validity-asc',
+  ];
+  const minDays = Number(params.get('resultMinDays'));
+  return {
+    text: params.get('resultText') || '',
+    onlyAvailable: params.get('resultOnlyAvailable') === 'true',
+    over60Days: params.get('resultOver60Days') === 'true',
+    minDays: [0, 30, 60, 90].includes(minDays) ? minDays as ResultFilters['minDays'] : undefined,
+    sort: validSorts.includes(sort as ResultFilters['sort']) ? sort as ResultFilters['sort'] : initialResultFilters.sort,
+  };
+}
+
 export default function BuscarPage() {
+  const { setSelectedCount } = useDashboardShell();
   const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
   const [items, setItems] = useState<ARPItem[]>([]);
   const [lastFilters, setLastFilters] = useState<SearchFilters | null>(null);
   const [pageInfo, setPageInfo] = useState({ pagina: 1, totalPaginas: 0 });
+  const lastUrlFilterSignature = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [slowSearch, setSlowSearch] = useState(false);
   const [unknownSpheres, setUnknownSpheres] = useState(0);
@@ -43,10 +117,6 @@ export default function BuscarPage() {
   const [uasgOrgao, setUasgOrgao] = useState('');
   const [uasgRascunho, setUasgRascunho] = useState('');
   const [uasgError, setUasgError] = useState('');
-  const [confirmShutdown, setConfirmShutdown] = useState(false);
-  const [shutdownError, setShutdownError] = useState('');
-  const [shuttingDown, setShuttingDown] = useState(false);
-  const [shutdownDone, setShutdownDone] = useState(false);
   const selectedItems = useMemo(() => Object.fromEntries(Object.keys(selectedRecords).map(key => [key, true])), [selectedRecords]);
   const [sheetType, setSheetType] = useState<SheetType>('consumo');
   const [showPicker, setShowPicker] = useState(false);
@@ -62,10 +132,15 @@ export default function BuscarPage() {
     return null;
   });
   const [detailItem, setDetailItem] = useState<ARPItem | null>(null);
-  const [viewMode, setViewMode] = useState<'agrupado' | 'lista'>('lista');
-  const [resultFilters, setResultFilters] = useState(initialResultFilters);
+  const [viewMode, setViewMode] = useState<'agrupado' | 'lista'>(() =>
+    searchParams.get('viewMode') === 'agrupado' ? 'agrupado' : 'lista');
+  const [resultFilters, setResultFilters] = useState<ResultFilters>(() => readResultFilters(new URLSearchParams(queryString)));
   const [localMode, setLocalMode] = useState<boolean | null>(null);
   const [referenceDate, setReferenceDate] = useState<string | null>(null);
+  const initialSearchFilters = useMemo(
+    () => referenceDate ? readSearchFilters(new URLSearchParams(queryString), referenceDate) : null,
+    [queryString, referenceDate],
+  );
   const [dateError, setDateError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<Array<{ index: number; numeroAta: string; numeroItem: number }> | null>(null);
   const [resolvingDuplicates, setResolvingDuplicates] = useState(false);
@@ -112,6 +187,25 @@ export default function BuscarPage() {
   useEffect(() => {
     return () => { searchController.current?.abort(); balanceController.current?.abort(); brandController.current?.abort(); };
   }, []);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isEditing = target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches('input, textarea, select'));
+      if (!isEditing && (event.key === '/' || (event.ctrlKey && event.key.toLowerCase() === 'k'))) {
+        event.preventDefault();
+        document.getElementById('palavraChave')?.focus();
+      }
+      if (event.key === 'Escape') {
+        setDetailItem(null);
+        if (showPicker) setShowPicker(false);
+        if (duplicates && !resolvingDuplicates) setDuplicates(null);
+      }
+    };
+    document.addEventListener('keydown', handleShortcut);
+    return () => document.removeEventListener('keydown', handleShortcut);
+  }, [duplicates, resolvingDuplicates, showPicker]);
 
   const loadReferenceDate = useCallback(async () => {
     setDateError(null);
@@ -220,7 +314,16 @@ export default function BuscarPage() {
     for (let i = 0; i < Math.min(results.length, 3); i++) void worker();
   }, [consultBrand]);
 
-  const handleSearch = useCallback(async (filters: SearchFilters) => {
+  const handleSearch = useCallback(async (filters: SearchFilters, syncUrl = true) => {
+    const params = new URLSearchParams(queryString);
+    if (syncUrl) {
+      params.delete('detail');
+      params.delete('detailTab');
+      writeSearchFilters(params, filters);
+      setDetailItem(null);
+      router.push(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
+    }
+    lastUrlFilterSignature.current = searchFilterSignature(params);
     balanceController.current?.abort();
     brandController.current?.abort();
     setBrandStatus(previous => Object.fromEntries(Object.entries(previous).map(([key, state]) => [key, state === 'loading' ? 'error' : state])));
@@ -280,7 +383,78 @@ export default function BuscarPage() {
       setSlowSearch(false);
       setIsLoading(false);
     }
-  }, [loadBalances, loadBrands]);
+  }, [loadBalances, loadBrands, queryString, router]);
+
+  useEffect(() => {
+    if (!referenceDate) return;
+    const params = new URLSearchParams(queryString);
+    if (!hasSearchFilters(params)) {
+      if (lastUrlFilterSignature.current !== null) {
+        lastUrlFilterSignature.current = null;
+        setLastFilters(null);
+        setItems([]);
+        setPageInfo({ pagina: 1, totalPaginas: 0 });
+        setError(null);
+      }
+      return;
+    }
+    const signature = searchFilterSignature(params);
+    if (signature === lastUrlFilterSignature.current) return;
+    lastUrlFilterSignature.current = signature;
+    void handleSearch(readSearchFilters(params, referenceDate), false);
+  }, [handleSearch, queryString, referenceDate]);
+
+  useEffect(() => {
+    const detailKey = new URLSearchParams(queryString).get('detail');
+    if (!detailKey) {
+      setDetailItem(null);
+      return;
+    }
+    const item = selectedRecords[detailKey] || items.find(candidate => itemSelectionKey(candidate) === detailKey);
+    if (item) setDetailItem(item);
+  }, [items, queryString, selectedRecords]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(queryString);
+    setResultFilters(readResultFilters(params));
+    setViewMode(params.get('viewMode') === 'agrupado' ? 'agrupado' : 'lista');
+  }, [queryString]);
+
+  const updateResultFilters = (filters: ResultFilters) => {
+    setResultFilters(filters);
+    const params = new URLSearchParams(queryString);
+    params.set('resultText', filters.text);
+    params.set('resultOnlyAvailable', String(filters.onlyAvailable));
+    params.set('resultOver60Days', String(filters.over60Days));
+    if (filters.minDays !== undefined) params.set('resultMinDays', String(filters.minDays));
+    else params.delete('resultMinDays');
+    params.set('resultSort', filters.sort);
+    router.replace(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
+  };
+
+  const updateViewMode = (mode: 'agrupado' | 'lista') => {
+    setViewMode(mode);
+    const params = new URLSearchParams(queryString);
+    params.set('viewMode', mode);
+    router.replace(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
+  };
+
+  const openItemDetails = (item: ARPItem) => {
+    const key = itemSelectionKey(item);
+    setDetailItem(selectedRecords[key] || item);
+    const params = new URLSearchParams(queryString);
+    params.set('detail', key);
+    params.delete('detailTab');
+    window.history.pushState(null, '', `/buscar?${params.toString()}${window.location.hash}`);
+  };
+
+  const closeItemDetails = () => {
+    setDetailItem(null);
+    const params = new URLSearchParams(queryString);
+    params.delete('detail');
+    params.delete('detailTab');
+    window.history.pushState(null, '', `/buscar?${params.toString()}${window.location.hash}`);
+  };
 
   const handleSelectionChange = useCallback((selected: Record<string, boolean>) => {
     setSelectedRecords(previous => {
@@ -342,22 +516,12 @@ export default function BuscarPage() {
     setUasgOrgao(uasgRascunho);
   };
 
-  const encerrarSistema = async () => {
-    setShuttingDown(true);
-    setShutdownError('');
-    try {
-      const response = await fetch('/api/system/shutdown', { method: 'POST' });
-      if (!response.ok) throw new Error('Não foi possível encerrar o aplicativo. Use a janela do aplicativo para fechá-lo.');
-      setShutdownDone(true);
-    } catch (error) {
-      setShutdownError(error instanceof Error ? error.message : 'Não foi possível encerrar o aplicativo.');
-      setShuttingDown(false);
-    }
-  };
-
   const filteredItems = useMemo(() => referenceDate ? filterResults(items, resultFilters, referenceDate) : [], [items, resultFilters, referenceDate]);
   const selectedARPItems = Object.values(selectedRecords);
   const visibleSelectedCount = filteredItems.filter(item => selectedItems[itemSelectionKey(item)]).length;
+  useEffect(() => {
+    setSelectedCount(selectedARPItems.length);
+  }, [selectedARPItems.length, setSelectedCount]);
   const destinationSheetName: Record<SheetType, string> = {
     consumo: 'Atas - Mat. Consumo',
     permanente: 'Atas - Mat. Permanente',
@@ -426,26 +590,21 @@ export default function BuscarPage() {
     setConnectedSpreadsheet({ ...spreadsheet, sheets: [] });
     setShowPicker(false);
     // Atualizar URL
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(queryString);
+    params.delete('detail');
     params.set('sheetId', spreadsheet.id);
     params.set('sheetName', spreadsheet.name);
     params.set('provider', spreadsheet.provider);
     if (spreadsheet.driveId) params.set('driveId', spreadsheet.driveId);
-    router.push(`/buscar?${params.toString()}`);
-  };
-
-  const handleDisconnectSpreadsheet = () => {
-    setConnectedSpreadsheet(null);
-    router.push('/buscar');
+    router.push(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
 
   const handleCreateStandardSheet = async (provider: 'google' | 'microsoft' | 'download', title: string) => {
     if (provider === 'download') {
       try {
-        const { buildStandardWorkbook } = await import('@/lib/spreadsheet-template');
-        const { downloadExcel } = await import('@/lib/excelExport');
-        const buffer = await buildStandardWorkbook().xlsx.writeBuffer();
-        downloadExcel(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Controle-de-Atas.xlsx');
+        const { exportStandardWorkbook, downloadExcel } = await import('@/lib/excelExport');
+        const blob = await exportStandardWorkbook(selectedARPItems, sheetType);
+        downloadExcel(blob, 'Controle-de-Atas.xlsx');
       } catch (error) {
         alert(`Não foi possível criar a planilha: ${error instanceof Error ? error.message : 'erro inesperado'}`);
       }
@@ -469,12 +628,13 @@ export default function BuscarPage() {
           sheets: result.sheets || [],
         });
         setShowPicker(false);
-        const params = new URLSearchParams();
+        const params = new URLSearchParams(queryString);
+        params.delete('detail');
         params.set('sheetId', result.spreadsheetId);
         params.set('sheetName', result.spreadsheetName);
         params.set('provider', result.provider);
         if (connectedSpreadsheet?.driveId) params.set('driveId', connectedSpreadsheet.driveId);
-        router.push(`/buscar?${params.toString()}`);
+        router.push(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
         alert('Planilha padrão criada e conectada. Já pode adicionar itens.');
       } else {
         alert(`Erro: ${result.error}`);
@@ -484,15 +644,6 @@ export default function BuscarPage() {
     }
   };
 
-  const openSpreadsheet = () => {
-    if (!connectedSpreadsheet) return;
-    const url = connectedSpreadsheet.provider === 'google'
-      ? `https://docs.google.com/spreadsheets/d/${connectedSpreadsheet.id}/edit`
-      : `https://www.office.com/launch/excel?auth=2&driveId=${encodeURIComponent(connectedSpreadsheet.driveId || '')}&itemId=${encodeURIComponent(connectedSpreadsheet.id)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
-
-  if (shutdownDone) return <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6"><div className="rounded-xl border bg-white p-8 text-center"><h1 className="text-xl font-semibold text-blue-800">Sistema encerrado</h1><p className="mt-3 text-sm text-slate-700">Você já pode fechar esta aba do navegador.</p></div></main>;
   if (status === 'loading' || localMode === null || (status === 'unauthenticated' && !localMode)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -502,63 +653,15 @@ export default function BuscarPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
-        <div className="mx-auto max-w-7xl px-4">
-          <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-800">
-                <FileSpreadsheet className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <h1 className="text-lg font-bold text-slate-900">Pesquisa de Atas</h1>
-                <p className="text-xs text-slate-500">Compras públicas · Lei nº 14.133/2021</p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {connectedSpreadsheet && (
-                <div className="flex max-w-full items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5">
-                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-700" />
-                  <span className="max-w-40 truncate text-sm font-medium text-emerald-900">{connectedSpreadsheet.name}</span>
-                  <button type="button" onClick={openSpreadsheet} className="rounded p-1 text-emerald-800 hover:bg-emerald-100" title="Abrir planilha" aria-label="Abrir planilha">
-                    <ExternalLink className="h-4 w-4" />
-                  </button>
-                  <button type="button" onClick={handleDisconnectSpreadsheet} className="rounded p-1 text-emerald-800 hover:bg-emerald-100" title="Desconectar planilha" aria-label="Desconectar planilha">
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-              <details className="relative">
-                <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-blue-800 px-3 py-2 text-sm font-medium text-blue-800 hover:bg-blue-50">
-                  <FileSpreadsheet className="h-4 w-4" />
-                  Planilhas
-                </summary>
-                <div className="absolute right-0 z-50 mt-2 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  <button type="button" onClick={() => void handleCreateStandardSheet('download', 'Controle de Atas')} className="block w-full rounded px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">Baixar modelo vazio (.xlsx)</button>
-                  <button type="button" onClick={() => session ? setShowPicker(true) : router.push('/login')} className="block w-full rounded px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">{connectedSpreadsheet ? 'Trocar planilha online' : 'Conectar ou criar online'}</button>
-                </div>
-              </details>
-              {localMode && <button type="button" onClick={() => setConfirmShutdown(true)} className="rounded-lg border border-rose-200 px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">Encerrar</button>}
-              <div className="flex items-center gap-2">
-                <div className="hidden text-sm text-slate-600 sm:block">{session?.user?.email}</div>
-                {session ? (
-                  <button onClick={() => signOut({ callbackUrl: localMode ? '/buscar' : '/login' })} className="rounded-lg p-2 hover:bg-slate-100" title="Sair" aria-label="Sair">
-                    <LogOut className="h-5 w-5 text-slate-600" />
-                  </button>
-                ) : <button onClick={() => router.push('/login')} className="text-sm text-blue-800">Entrar</button>}
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-4 py-6">
-        <HealthStatusBanner />
-        <nav aria-label="Etapas do trabalho" className="mb-4 grid gap-2 sm:grid-cols-3">
-          {[['#pesquisa', '1. Pesquisar Atas'], ['#resultados', '2. Validar Saldo e Fornecedor'], ['#exportar', '3. Exportar Planilha']].map(([href, label]) => <a key={href} href={href} className="rounded-lg border border-slate-200 bg-white p-3 text-sm font-medium text-blue-800 hover:bg-blue-50">{label}</a>)}
-        </nav>
-        <div className="mb-4 rounded-lg border border-slate-200 bg-white p-4">
+    <div className="space-y-5">
+      <section>
+        <p className="text-sm font-semibold uppercase tracking-wide text-blue-800">Compras públicas</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Encontre uma Ata de Registro de Preços</h1>
+        <p className="mt-2 max-w-3xl text-base leading-7 text-slate-600">Pesquise itens, confira informações do fornecedor e organize os resultados para sua planilha.</p>
+      </section>
+      <div id="status-sistema" className="scroll-mt-24"><HealthStatusBanner /></div>
+        <details className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <summary className="cursor-pointer text-sm font-medium text-slate-800">Dados do seu órgão (opcional)</summary>
           <label className="text-sm font-medium text-slate-800" htmlFor="uasg-orgao">UASG do seu órgão (opcional)</label>
           <div className="mt-2 flex flex-wrap gap-2">
             <input id="uasg-orgao" inputMode="numeric" maxLength={12} value={uasgRascunho} onChange={event => setUasgRascunho(event.target.value.replace(/\D/g, ''))} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
@@ -566,7 +669,7 @@ export default function BuscarPage() {
           </div>
           <p className="mt-2 text-sm text-slate-600">Ao alterar a UASG, revalide os saldos dos itens selecionados.</p>
           {uasgError && <p role="alert" className="mt-2 text-sm text-rose-700">{uasgError}</p>}
-        </div>
+        </details>
         <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           Versão em desenvolvimento: não grave em planilhas reais. A integração ainda não foi validada com contas reais e não protege contra alterações simultâneas. Saldo e regularidade não são confirmados automaticamente.
         </div>
@@ -584,7 +687,7 @@ export default function BuscarPage() {
         )}
 
         {/* Busca */}
-        <div id="pesquisa" className="scroll-mt-24">{referenceDate ? <SearchForm onSearch={handleSearch} isLoading={isLoading} referenceDate={referenceDate} /> : (
+        <div id="pesquisa" className="scroll-mt-24">{referenceDate && initialSearchFilters ? <SearchForm key={JSON.stringify(initialSearchFilters)} onSearch={handleSearch} isLoading={isLoading} referenceDate={referenceDate} initialFilters={initialSearchFilters} /> : (
           <div className="rounded-lg border bg-white p-4 text-sm">
             {dateError ? <><p role="alert" className="text-red-700">{dateError}</p><button type="button" onClick={() => void loadReferenceDate()} className="mt-3 rounded border px-3 py-2">Tentar novamente</button></> : 'Confirmando a data atual no Portal de Compras...'}
           </div>
@@ -594,7 +697,7 @@ export default function BuscarPage() {
         {/* Resultados */}
         <div id="resultados" className="scroll-mt-24">{items.length > 0 && (
           <div className="mt-6">
-            <FilterPills filters={resultFilters} onChange={setResultFilters} />
+            <FilterPills filters={resultFilters} onChange={updateResultFilters} />
             <p role="status" className="mb-3 text-sm text-gray-600">
               {Object.values(brandStatus).filter(status => status === 'loading').length > 0
                 ? `Consultando marcas: ${Object.values(brandStatus).filter(status => status !== 'loading').length} de ${items.length} itens. O filtro por marca pode ocultar itens enquanto a consulta não termina.`
@@ -620,8 +723,8 @@ export default function BuscarPage() {
                 Selecionar todos os {filteredItems.length} itens exibidos
               </label>}
               <div className={`flex gap-2 ${viewMode === 'lista' ? 'ml-auto' : ''}`}>
-                <button type="button" aria-pressed={viewMode === 'agrupado'} onClick={() => setViewMode('agrupado')} className="rounded border px-3 py-1 aria-pressed:bg-blue-100">Por ata</button>
-                <button type="button" aria-pressed={viewMode === 'lista'} onClick={() => setViewMode('lista')} className="rounded border px-3 py-1 aria-pressed:bg-blue-100">Lista</button>
+                <button type="button" aria-pressed={viewMode === 'agrupado'} onClick={() => updateViewMode('agrupado')} className="rounded border px-3 py-1 aria-pressed:bg-blue-100">Por ata</button>
+                <button type="button" aria-pressed={viewMode === 'lista'} onClick={() => updateViewMode('lista')} className="rounded border px-3 py-1 aria-pressed:bg-blue-100">Lista</button>
               </div>
             </div>
             {selectedARPItems.length > visibleSelectedCount && (
@@ -632,7 +735,7 @@ export default function BuscarPage() {
                 items={filteredItems}
                 selectedItems={selectedItems}
                 onSelectionChange={handleSelectionChange}
-                onOpenDetails={item => setDetailItem(selectedRecords[itemSelectionKey(item)] || item)}
+                onOpenDetails={openItemDetails}
                 balanceStatus={balanceStatus}
                 brandStatus={brandStatus}
                 referenceDate={referenceDate!}
@@ -644,7 +747,7 @@ export default function BuscarPage() {
                 selectedItems={selectedItems}
                 onSelectionChange={handleSelectionChange}
                 sheetType={sheetType}
-                onOpenDetails={item => setDetailItem(selectedRecords[itemSelectionKey(item)] || item)}
+                onOpenDetails={openItemDetails}
                 balanceStatus={balanceStatus}
                 brandStatus={brandStatus}
                 referenceDate={referenceDate!}
@@ -653,7 +756,44 @@ export default function BuscarPage() {
           </div>
         )}</div>
         <div id="exportar" className="scroll-mt-24">
-          {selectedARPItems.length > 0 && <div className="mt-4"><details className="rounded-lg border bg-white p-3 text-sm"><summary className="cursor-pointer">Itens selecionados ({selectedARPItems.length})</summary><ul className="mt-2 max-h-48 space-y-2 overflow-auto">{selectedARPItems.map(item => <li key={itemSelectionKey(item)} className="flex flex-wrap items-center justify-between gap-3"><span>{item.descricaoItem || 'Item sem descrição'} · Ata {item.numeroAta || 'não informada'} · Item {item.numeroItem || 'não informado'}</span><div className="flex gap-3"><button type="button" className="text-blue-800 underline" onClick={() => setDetailItem(item)}>Ver detalhes</button><button type="button" className="text-red-700 underline" onClick={() => setSelectedRecords(previous => { const next = { ...previous }; delete next[itemSelectionKey(item)]; return next; })}>Remover</button></div></li>)}</ul></details></div>}
+          {selectedARPItems.length > 0 && <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="text-base font-semibold text-slate-900">Minha planilha ({selectedARPItems.length} itens)</h2>
+            <p className="mt-1 text-sm text-slate-600">Confira os dados e informe a quantidade que seu órgão pretende solicitar. Esse valor será exportado como informação de planejamento, não como saldo confirmado.</p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="min-w-[1100px] w-full border-collapse text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <tr>{['Ata', 'Órgão', 'Item', 'Descrição', 'Marca', 'Qtd. desejada', 'Valor unitário', 'Valor total', 'Fornecedor / CNPJ', 'Ações'].map(label => <th key={label} className="border-b border-slate-200 px-3 py-2">{label}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {selectedARPItems.map(item => {
+                    const key = itemSelectionKey(item);
+                    const quantity = item.quantidadeDesejadaAdesao;
+                    const total = quantity === undefined ? undefined : quantity * item.valorUnitarioAta;
+                    return <tr key={key} className="odd:bg-white even:bg-slate-50">
+                      <td className="border-b border-slate-100 px-3 py-2 tabular-nums">{item.numeroAta || '—'}</td>
+                      <td className="border-b border-slate-100 px-3 py-2">{item.uasg} — {item.orgaoNome || 'Órgão não informado'}</td>
+                      <td className="border-b border-slate-100 px-3 py-2 tabular-nums">{item.numeroItem || '—'}</td>
+                      <td className="max-w-xs border-b border-slate-100 px-3 py-2">{item.descricaoItem || 'Descrição não informada'}</td>
+                      <td className="border-b border-slate-100 px-3 py-2">{item.marcaModelo || 'Não confirmada'}</td>
+                      <td className="border-b border-slate-100 px-3 py-2"><input type="number" min="0" step="1" value={quantity ?? ''} aria-label={`Quantidade desejada para ${item.descricaoItem}`} onChange={event => {
+                        const raw = event.target.value;
+                        const parsed = raw === '' ? undefined : Number(raw);
+                        const nextQuantity = parsed === undefined || !Number.isFinite(parsed) ? undefined : Math.max(0, Math.floor(parsed));
+                        setSelectedRecords(previous => ({ ...previous, [key]: { ...(previous[key] || item), quantidadeDesejadaAdesao: nextQuantity } }));
+                      }} className="w-24 rounded-md border border-slate-300 px-2 py-1 tabular-nums" /></td>
+                      <td className="border-b border-slate-100 px-3 py-2 tabular-nums">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(item.valorUnitarioAta)}</td>
+                      <td className="border-b border-slate-100 px-3 py-2 tabular-nums">{total === undefined ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(total)}</td>
+                      <td className="border-b border-slate-100 px-3 py-2">{item.nomeRazaoSocialFornecedor || 'Não informado'}{item.niFornecedor ? ` · ${item.niFornecedor}` : ''}</td>
+                      <td className="border-b border-slate-100 px-3 py-2"><div className="flex gap-2 whitespace-nowrap">
+                        <button type="button" className="text-blue-800 underline" onClick={() => openItemDetails(item)}>Detalhes</button>
+                        <button type="button" className="text-rose-700 underline" onClick={() => setSelectedRecords(previous => { const next = { ...previous }; delete next[key]; return next; })}>Remover</button>
+                      </div></td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>}
           <ExportButtons selectedItems={selectedARPItems} sheetType={sheetType} onWriteToSpreadsheet={handleWriteToSpreadsheet} connectedSpreadsheet={connectedSpreadsheet} isConnected={!!connectedSpreadsheet} onSheetTypeChange={setSheetType} onClearSelection={handleClearSelection} onImportItems={handleImportItems} />
         </div>
 
@@ -685,17 +825,6 @@ export default function BuscarPage() {
             {[1, 2, 3, 4].map(row => <div key={row} className="h-12 animate-pulse rounded-lg bg-gray-100" />)}
           </div>
         )}
-      </main>
-
-      {/* Modal do seletor de planilha */}
-      {confirmShutdown && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="encerrar-titulo">
-        <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-          <h2 id="encerrar-titulo" className="text-lg font-semibold">Encerrar Sistema</h2>
-          <p className="mt-2 text-sm text-slate-700">A seleção salva neste navegador continuará disponível. Deseja encerrar o aplicativo?</p>
-          {shutdownError && <p role="alert" className="mt-2 text-sm text-rose-700">{shutdownError}</p>}
-          <div className="mt-4 flex gap-2"><button type="button" disabled={shuttingDown} onClick={() => void encerrarSistema()} className="rounded bg-blue-800 px-3 py-2 text-sm text-white disabled:opacity-50">{shuttingDown ? 'Encerrando...' : 'Sim, encerrar'}</button><button type="button" disabled={shuttingDown} onClick={() => setConfirmShutdown(false)} className="rounded border px-3 py-2 text-sm">Continuar usando</button></div>
-        </div>
-      </div>}
       {duplicates && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="duplicados-titulo" onKeyDown={event => {
           if (event.key === 'Escape' && !resolvingDuplicates) setDuplicates(null);
@@ -725,7 +854,7 @@ export default function BuscarPage() {
       )}
       <ItemDetailDrawer
         item={detailItem}
-        onClose={() => setDetailItem(null)}
+        onClose={closeItemDetails}
         uasgProprioOrgao={uasgOrgao}
         brandStatus={detailItem ? brandStatus[itemSelectionKey(detailItem)] : undefined}
         brandError={detailItem ? brandErrors[itemSelectionKey(detailItem)] : undefined}

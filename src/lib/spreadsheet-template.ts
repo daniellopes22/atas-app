@@ -13,7 +13,7 @@
 import * as ExcelJS from 'exceljs';
 import { getConsumoHeaders, getPermanenteHeaders, getContratoHeaders } from './sheetMapping';
 
-const NAVY = '1E3A8A';
+const NAVY = '1E40AF';
 const LIGHT_BLUE = 'E8EEF7';
 const WHITE = 'FFFFFF';
 const FFWHITE = `FF${WHITE}`;
@@ -52,13 +52,13 @@ function styleHeaderRow(worksheet: ExcelJS.Worksheet, rowNumber: number) {
     cell.font = { bold: true, color: { argb: FFWHITE }, size: 11 };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     cell.border = {
-      top: { style: 'thin', color: { argb: 'FF9CA3AF' } },
-      bottom: { style: 'thin', color: { argb: 'FF9CA3AF' } },
-      left: { style: 'thin', color: { argb: 'FF9CA3AF' } },
-      right: { style: 'thin', color: { argb: 'FF9CA3AF' } },
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
     };
   });
-  row.height = 30;
+  row.height = 28;
 }
 
 /**
@@ -72,13 +72,13 @@ function styleDataRow(worksheet: ExcelJS.Worksheet, rowNumber: number, isAlterna
   const row = worksheet.getRow(rowNumber);
   row.eachCell((cell) => {
     cell.border = {
-      top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-      bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-      left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-      right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
     };
     if (isAlternate) {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
     }
     cell.alignment = { vertical: 'top', wrapText: true };
   });

@@ -9,6 +9,7 @@ export async function POST(request: NextRequest) {
       !isLocalDesktopRequest(request)) {
     return NextResponse.json({ error: 'O encerramento está disponível somente no aplicativo local.' }, { status: 403 });
   }
-  setTimeout(() => process.exit(0), 750);
-  return NextResponse.json({ encerrando: true }, { headers: { 'Cache-Control': 'no-store' } });
+  const response = NextResponse.json({ encerrando: true }, { headers: { 'Cache-Control': 'no-store' } });
+  setTimeout(() => process.exit(0), 300);
+  return response;
 }

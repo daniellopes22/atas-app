@@ -17,6 +17,21 @@ interface SearchFormProps {
   /** Indica estado de carregamento para desabilitar o botão de submissão */
   isLoading: boolean;
   referenceDate: string;
+  initialFilters?: SearchFilters;
+}
+
+function defaultSearchFilters(referenceDate: string): SearchFilters {
+  const { min, max } = getDefaultDateRange(referenceDate);
+  const validity = getDefaultValidityRange(referenceDate);
+  return {
+    esfera: ['F'],
+    apenasVigentesHoje: true,
+    dataVigenciaInicialMin: min,
+    dataVigenciaInicialMax: max,
+    dataVigenciaFinalMin: validity.min,
+    dataVigenciaFinalMax: validity.max,
+    tamanhoPagina: 100,
+  };
 }
 
 /**
@@ -25,20 +40,8 @@ interface SearchFormProps {
  * @param {SearchFormProps} props
  * @returns {JSX.Element}
  */
-export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormProps) {
-  const [filters, setFilters] = useState<SearchFilters>(() => {
-    const { min, max } = getDefaultDateRange(referenceDate);
-    const validity = getDefaultValidityRange(referenceDate);
-    return {
-      esfera: ['F'],
-      apenasVigentesHoje: true,
-      dataVigenciaInicialMin: min,
-      dataVigenciaInicialMax: max,
-      dataVigenciaFinalMin: validity.min,
-      dataVigenciaFinalMax: validity.max,
-      tamanhoPagina: 100,
-    };
-  });
+export function SearchForm({ onSearch, isLoading, referenceDate, initialFilters }: SearchFormProps) {
+  const [filters, setFilters] = useState<SearchFilters>(() => initialFilters || defaultSearchFilters(referenceDate));
   
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [catalog, setCatalog] = useState<{ resultado: Array<{ codigoItem: number; descricaoItem?: string | null; codigoPdm?: number | null; nomePdm?: string | null }>; totalRegistros: number } | null>(null);
@@ -102,8 +105,8 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      {/* Linha 1: Filtros principais */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {showAdvanced && <>
         <div>
           <label htmlFor="codigoPdm" className="mb-1 block text-sm font-semibold text-slate-700">
             Código PDM
@@ -118,7 +121,6 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
             className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
           />
         </div>
-
         <div>
           <label htmlFor="codigoCatmat" className="mb-1 block text-sm font-semibold text-slate-700">
             Código CATMAT/CATSER
@@ -133,10 +135,11 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
             className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
           />
         </div>
+        </>}
 
-        <div className="lg:col-span-2">
-          <label htmlFor="palavraChave" className="mb-1 block text-sm font-semibold text-slate-700">
-            Palavra-chave na descrição
+        <div className={showAdvanced ? 'lg:col-span-2' : 'sm:col-span-2 lg:col-span-4'}>
+          <label htmlFor="palavraChave" className="mb-2 block text-sm font-semibold text-slate-700">
+            O que você está procurando?
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
@@ -147,10 +150,12 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
               value={filters.palavraChave || ''}
               disabled={catalogLoading}
               onChange={event => { handleChange(event); setCatalog(null); setCatalogError(''); }}
-              placeholder="Ex: MICROCOMPUTADOR, NOTEBOOK, IMPRESSORA..."
-              className="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-3 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
+              placeholder="Ex: notebook, papel A4, impressora ou número da ata"
+              className="w-full rounded-lg border border-slate-300 py-3.5 pl-10 pr-3 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
             />
           </div>
+          <p className="mt-1 text-xs text-slate-500">Dica: pressione / ou Ctrl+K para ir direto à busca.</p>
+          {showAdvanced && <>
           <div className="mt-2 flex flex-wrap gap-2 text-xs">
             <span className="self-center text-slate-500">Testar com:</span>
             <button type="button" onClick={() => setFilters(prev => ({ ...prev, codigoPdm: '6661' }))} className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-blue-900 hover:bg-blue-100">PDM 6661</button>
@@ -172,10 +177,11 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
               }}>CATMAT {entry.codigoItem} — {entry.descricaoItem || entry.nomePdm || 'Sem descrição'}{entry.codigoPdm != null ? ` (PDM ${entry.codigoPdm})` : ''}</button></li>)}
             </ul>
           </div>}
+          </>}
         </div>
       </div>
 
-      {/* Linha 2: Esfera e Datas */}
+      {showAdvanced && <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div>
           <span className="block text-sm font-medium text-gray-700 mb-1">Esfera</span>
@@ -254,6 +260,7 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
           </select>
         </label>
       </div>
+      </>}
 
       {showAdvanced && (
         <div id="filtros-adicionais" className="grid gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
@@ -298,14 +305,14 @@ export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormPro
           <Filter className="w-4 h-4" />
           {showAdvanced ? 'Menos filtros' : 'Mais filtros'}
         </button>
-        <label className="text-sm text-gray-700">Itens por página
+        {showAdvanced && <label className="text-sm text-gray-700">Itens por página
           <select value={filters.tamanhoPagina ?? 10} onChange={event => {
             const value = Number(event.target.value);
             if ([10, 20, 50, 100, 500].includes(value)) setFilters(prev => ({ ...prev, tamanhoPagina: value }));
           }} className="ml-2 rounded-lg border px-3 py-2">
             {[10, 20, 50, 100, 500].map(value => <option key={value} value={value}>{value}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
       {filters.esfera.length === 0 && <p role="alert" className="text-sm text-red-700">Selecione pelo menos uma esfera para pesquisar.</p>}
       <p className="text-xs text-slate-600">Data de referência do Portal de Compras (horário de Brasília): {referenceDate.split('-').reverse().join('/')}.</p>

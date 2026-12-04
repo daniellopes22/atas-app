@@ -1,5 +1,7 @@
 export const dynamic = 'force-dynamic';
 
+import DashboardShell from '@/components/DashboardShell';
+
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <DashboardShell>{children}</DashboardShell>;
 }

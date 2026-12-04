@@ -2,15 +2,20 @@ PESQUISA DE ATAS — VERSÃO PORTÁTIL PARA WINDOWS
 
 1. Extraia todos os arquivos do pacote para uma pasta do computador.
 2. Abra a pasta e dê dois cliques em "Abrir Pesquisa de Atas.exe".
-3. Aguarde o navegador abrir. Mantenha a janela do aplicativo aberta durante o uso.
-4. Para encerrar, clique em "Encerrar Sistema" no navegador e confirme, ou use
-   "Encerrar aplicativo" na janela do aplicativo.
+3. Aguarde o navegador abrir. O iniciador fecha automaticamente; o servidor fica
+   em segundo plano enquanto você usa o sistema no navegador.
+4. Para encerrar, clique em "Encerrar Sistema" no cabeçalho do navegador e confirme.
+   Após a confirmação, o servidor será finalizado e você poderá fechar a aba.
 
 A pesquisa usa a internet. Esta versão ainda está em desenvolvimento: não grave
 em planilhas reais sem revisar previamente as colunas e fórmulas.
 
-Clique em "Criar planilha Excel" no aplicativo para baixar uma planilha padrão
-vazia. Para criar ou conectar planilhas diretamente na nuvem, é necessário entrar.
+Em "Minha Planilha", você pode criar um arquivo Excel com os itens selecionados
+ou abrir uma planilha existente. No Chrome/Edge, o navegador pode salvar no
+arquivo original; em outros navegadores, ele baixa uma cópia atualizada.
+Planilhas locais são processadas no próprio navegador.
+
+Para criar ou conectar planilhas diretamente na nuvem, é necessário entrar.
 
 A pesquisa local não exige conta. Para conectar uma planilha na nuvem, um
 administrador precisa registrar os aplicativos Google e Microsoft e configurar

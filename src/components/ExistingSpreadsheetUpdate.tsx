@@ -1,14 +1,42 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ARPItem, SheetType } from '@/types';
 import { downloadExcel } from '@/lib/excelExport';
+import { exportStandardWorkbook } from '@/lib/excelExport';
 import { itemSelectionKey } from '@/lib/itemSelection';
 import type { ExistingSheetIssue } from '@/lib/existingSheetIdentity';
 
 interface ImportResult {
   added: number;
   duplicates: number;
+}
+
+interface LocalWritable {
+  write(data: Blob): Promise<void>;
+  close(): Promise<void>;
+  abort?: () => Promise<void>;
+}
+
+interface LocalFileHandle {
+  getFile(): Promise<File>;
+  createWritable(): Promise<LocalWritable>;
+}
+
+interface FilePickerWindow extends Window {
+  showOpenFilePicker?: (options?: unknown) => Promise<LocalFileHandle[]>;
+  showSaveFilePicker?: (options?: unknown) => Promise<LocalFileHandle>;
+}
+
+async function writeFile(handle: LocalFileHandle, blob: Blob): Promise<void> {
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(blob);
+    await writable.close();
+  } catch (error) {
+    await writable.abort?.();
+    throw error;
+  }
 }
 
 const issueText: Record<ExistingSheetIssue['reason'], string> = {
@@ -26,14 +54,70 @@ export default function ExistingSpreadsheetUpdate({
   onImportItems: (items: ARPItem[]) => ImportResult;
 }) {
   const [file, setFile] = useState<File | null>(null);
+  const [fileHandle, setFileHandle] = useState<LocalFileHandle | null>(null);
   const [mode, setMode] = useState<'append' | 'replace'>('append');
   const [reviewedSelection, setReviewedSelection] = useState('');
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [issues, setIssues] = useState<Array<{ label: string; reason: string }>>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const selectionKey = JSON.stringify([sheetType, items.map(itemSelectionKey).sort()]);
   const reviewedUnidentifiedRows = reviewedSelection === selectionKey;
+
+  async function openExisting() {
+    setError('');
+    setMessage('');
+    const pickerWindow = window as FilePickerWindow;
+    if (!pickerWindow.showOpenFilePicker) {
+      fileInputRef.current?.click();
+      return;
+    }
+    try {
+      const [handle] = await pickerWindow.showOpenFilePicker({
+        multiple: false,
+        types: [{ description: 'Planilha Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
+      });
+      if (!handle) return;
+      const openedFile = await handle.getFile();
+      setFile(openedFile);
+      setFileHandle(handle);
+      setReviewedSelection('');
+      setIssues([]);
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === 'AbortError')) {
+        setError(reason instanceof Error ? reason.message : 'Não foi possível abrir a planilha.');
+      }
+    }
+  }
+
+  async function createNew() {
+    setWorking(true);
+    setMessage('');
+    setError('');
+    try {
+      const pickerWindow = window as FilePickerWindow;
+      if (pickerWindow.showSaveFilePicker) {
+        const handle = await pickerWindow.showSaveFilePicker({
+          suggestedName: 'Controle-de-Atas.xlsx',
+          types: [{ description: 'Planilha Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
+        });
+        const blob = await exportStandardWorkbook(items, sheetType);
+        await writeFile(handle, blob);
+        setMessage('Nova planilha criada e salva no local escolhido.');
+      } else {
+        const blob = await exportStandardWorkbook(items, sheetType);
+        downloadExcel(blob, 'Controle-de-Atas.xlsx');
+        setMessage('Nova planilha criada. Escolha onde salvar o arquivo baixado.');
+      }
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === 'AbortError')) {
+        setError(reason instanceof Error ? reason.message : 'Não foi possível criar a planilha.');
+      }
+    } finally {
+      setWorking(false);
+    }
+  }
 
   async function update() {
     if (!file) {
@@ -59,8 +143,14 @@ export default function ExistingSpreadsheetUpdate({
         ? await (await import('@/lib/existingXlsx')).updateExistingXlsx(buffer, sheetType, items, mode, reviewedUnidentifiedRows)
         : await (await import('@/lib/existingOds')).updateExistingOds(buffer, sheetType, items, mode, reviewedUnidentifiedRows);
       if (result.appended || result.replaced) {
-        downloadExcel(result.blob, `${file.name.replace(/\.(xlsx|ods)$/i, '')}-atualizada.${extension}`);
-        setMessage(`Cópia gerada: ${result.appended} incluído(s), ${result.replaced} atualizado(s) e ${result.skipped} não alterado(s).`);
+        if (fileHandle) {
+          await writeFile(fileHandle, result.blob);
+          setFile(await fileHandle.getFile());
+          setMessage(`Arquivo original salvo: ${result.appended} incluído(s), ${result.replaced} atualizado(s) e ${result.skipped} não alterado(s).`);
+        } else {
+          downloadExcel(result.blob, `${file.name.replace(/\.(xlsx|ods)$/i, '')}-atualizada.${extension}`);
+          setMessage(`Cópia gerada: ${result.appended} incluído(s), ${result.replaced} atualizado(s) e ${result.skipped} não alterado(s).`);
+        }
       } else {
         setMessage('Nenhuma cópia foi gerada: nenhum item pôde ser alterado com segurança.');
       }
@@ -114,35 +204,55 @@ export default function ExistingSpreadsheetUpdate({
   }
 
   return (
-    <details className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
-      <summary className="cursor-pointer font-semibold text-blue-800">Atualizar planilha existente</summary>
-      <p className="mt-2">{items.length ? 'Será baixada uma cópia; o arquivo escolhido não será alterado. As linhas sem identificação suficiente ou com células agrupadas serão preservadas para conferência manual.' : 'A importação lê somente a aba escolhida e acrescenta os itens identificados à cesta.'}</p>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 font-medium">
-          Planilha Excel ou LibreOffice
-          <input type="file" accept=".xlsx,.ods" disabled={working} onChange={event => {
+    <section className="w-full rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-800 shadow-sm" aria-label="Gerenciar planilha no computador">
+      <h3 className="text-base font-semibold text-slate-900">Minha planilha do computador</h3>
+      <p className="mt-1 text-slate-600">Crie um arquivo novo ou abra um Excel existente. Seus arquivos são processados localmente no navegador.</p>
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h4 className="font-semibold text-slate-900">Criar uma planilha nova</h4>
+          <p className="mt-1 text-slate-600">Inclui o modelo completo e os {items.length} item(ns) selecionado(s), se houver.</p>
+          <button type="button" onClick={createNew} disabled={working} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+            {working ? 'Preparando arquivo…' : 'Criar nova planilha Excel'}
+          </button>
+        </div>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h4 className="font-semibold text-slate-900">Abrir uma planilha existente</h4>
+          <p className="mt-1 text-slate-600">Em Chrome/Edge, o arquivo escolhido pode ser salvo diretamente. Outros navegadores baixam uma cópia atualizada.</p>
+          <button type="button" onClick={() => void openExisting()} disabled={working} className="mt-3 rounded-lg border border-emerald-700 px-4 py-2 font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
+            Abrir planilha do computador
+          </button>
+          <input ref={element => { fileInputRef.current = element; }} type="file" accept=".xlsx,.ods" hidden disabled={working} onChange={event => {
             setFile(event.target.files?.[0] ?? null);
+            setFileHandle(null);
             setReviewedSelection('');
             setMessage('');
             setError('');
             setIssues([]);
-          }} className="max-w-full font-normal" />
-        </label>
-        {items.length > 0 && <label className="flex flex-col gap-1 font-medium">
-          Tratamento dos itens existentes
-          <select value={mode} disabled={working} onChange={event => setMode(event.target.value === 'replace' ? 'replace' : 'append')} className="rounded border border-slate-300 bg-white px-3 py-2 font-normal">
-            <option value="append">Acrescentar sem repetir</option>
-            <option value="replace">Atualizar coincidências identificadas</option>
-          </select>
-        </label>}
-        {items.length > 0 && <button type="button" onClick={update} disabled={working} className="rounded-lg bg-blue-800 px-4 py-2 font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
-          {working ? 'Preparando cópia…' : 'Baixar cópia atualizada'}
-        </button>}
-        <button type="button" onClick={importItems} disabled={working} className="rounded-lg border border-blue-800 px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
-          {working ? 'Lendo planilha…' : 'Incluir linhas na cesta'}
-        </button>
+          }} />
+        </div>
       </div>
-      <p className="mt-2 text-xs text-slate-600">Fórmulas não são usadas como identificadores; linhas incompletas são listadas para conferência.</p>
+      {file && <div className="mt-4 rounded-lg border border-slate-200 p-4">
+        <p className="font-medium">Arquivo aberto: <span className="font-normal">{file.name}</span></p>
+        <p className="mt-1 text-xs text-slate-600">
+          {items.length ? fileHandle ? 'As alterações serão gravadas neste arquivo.' : 'O arquivo original será preservado; as alterações serão baixadas como uma cópia.' : 'Você pode importar os itens da aba escolhida para a lista de seleção.'}
+        </p>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          {items.length > 0 && <label className="flex flex-col gap-1 font-medium">
+            Tratamento de itens já existentes
+            <select value={mode} disabled={working} onChange={event => setMode(event.target.value === 'replace' ? 'replace' : 'append')} className="rounded border border-slate-300 bg-white px-3 py-2 font-normal">
+              <option value="append">Acrescentar sem repetir</option>
+              <option value="replace">Atualizar coincidências identificadas</option>
+            </select>
+          </label>}
+          {items.length > 0 && <button type="button" onClick={update} disabled={working} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+            {working ? 'Salvando planilha…' : fileHandle ? 'Salvar no arquivo original' : 'Baixar cópia atualizada'}
+          </button>}
+          <button type="button" onClick={importItems} disabled={working} className="rounded-lg border border-blue-800 px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
+            {working ? 'Lendo planilha…' : 'Importar itens para a seleção'}
+          </button>
+        </div>
+      </div>}
+      <p className="mt-3 text-xs text-slate-600">Fórmulas e abas existentes são preservadas. Linhas sem identificação suficiente são listadas para conferência; arquivos acima de 20 MB não são processados.</p>
       {items.length > 0 && <label className="mt-3 flex items-start gap-2">
         <input type="checkbox" checked={reviewedUnidentifiedRows} disabled={working} onChange={event => setReviewedSelection(event.target.checked ? selectionKey : '')} className="mt-1" />
         <span>Conferi na planilha original que as linhas sem número de ata e sem número de item não duplicam os itens selecionados.</span>
@@ -157,6 +267,6 @@ export default function ExistingSpreadsheetUpdate({
           </ul>
         </div>
       )}
-    </details>
+    </section>
   );
 }

@@ -50,12 +50,14 @@ internal static class Program
             start.WorkingDirectory = app;
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
+            start.WindowStyle = ProcessWindowStyle.Hidden;
             start.RedirectStandardOutput = test;
             start.RedirectStandardError = test;
             start.EnvironmentVariables["HOSTNAME"] = "127.0.0.1";
             start.EnvironmentVariables["PORT"] = port.ToString();
             start.EnvironmentVariables["ATAS_DESKTOP_LOCAL_ONLY"] = "1";
             start.EnvironmentVariables["ATAS_DESKTOP_ALLOW_SHUTDOWN"] = "1";
+            if (test) start.EnvironmentVariables["ATAS_DESKTOP_VERIFY"] = "1";
             start.EnvironmentVariables["NEXTAUTH_URL"] = "http://localhost:" + port;
             start.EnvironmentVariables.Remove("NODE_TLS_REJECT_UNAUTHORIZED");
             start.EnvironmentVariables.Remove("NODE_OPTIONS");
@@ -97,38 +99,8 @@ internal static class Program
             if (test) return 0;
 
             Process.Start(new ProcessStartInfo(BaseUrl) { UseShellExecute = true });
-            Application.EnableVisualStyles();
-            using (var window = new Form())
-            using (var label = new Label())
-            using (var close = new Button())
-            using (var timer = new System.Windows.Forms.Timer())
-            {
-                window.Text = "Pesquisa de Atas";
-                window.ClientSize = new System.Drawing.Size(410, 145);
-                window.FormBorderStyle = FormBorderStyle.FixedDialog;
-                window.MaximizeBox = false;
-                window.StartPosition = FormStartPosition.CenterScreen;
-                label.Text = "O aplicativo está funcionando no navegador.\nMantenha esta janela aberta enquanto estiver usando.";
-                label.AutoSize = true;
-                label.Location = new System.Drawing.Point(20, 20);
-                close.Text = "Encerrar aplicativo";
-                close.AutoSize = true;
-                close.Location = new System.Drawing.Point(20, 83);
-                close.Click += (sender, e) => window.Close();
-                window.Controls.Add(label);
-                window.Controls.Add(close);
-                timer.Interval = 1000;
-                timer.Tick += (sender, e) => {
-                    if (server.HasExited) {
-                        timer.Stop();
-                        if (server.ExitCode != 0)
-                            MessageBox.Show("O aplicativo foi encerrado inesperadamente. Abra-o novamente.", "Pesquisa de Atas", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        window.Close();
-                    }
-                };
-                timer.Start();
-                Application.Run(window);
-            }
+            server.Dispose();
+            server = null;
             return 0;
         }
         catch (Exception error)
