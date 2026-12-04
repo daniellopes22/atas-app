@@ -4,7 +4,19 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 
 ## [Não lançado]
 
-Ainda sem mudanças registradas.
+> Alterações implementadas e testadas localmente após a `v0.1.1`; o código correspondente e o pacote portátil atualizado ainda não foram publicados no GitHub.
+
+### Alterado
+- Pesquisa prioriza itens cujo aceite de adesão foi informado pela unidade gerenciadora, com saldo do Portal consultado automaticamente e filtro opcional para mostrar os demais itens.
+- A consulta inicial de aceite e saldo é independente da lista detalhada de adesões; falhas e campos ausentes não são apresentados como saldo zero.
+- Interface guiada, painel lateral, seleção de planilha e mensagens de sucesso foram simplificados. A seleção permanece no navegador.
+- Atualização de planilhas locais verifica alterações externas antes de salvar; arquivos `.xls` devem ser convertidos para `.xlsx`.
+- Diagnóstico distingue resposta lenta de indisponibilidade confirmada.
+
+### Limitações
+- Saldo informado não é reserva nem autorização; condições da ata e disponibilidade atual devem ser confirmadas com o órgão gerenciador.
+- Escrita em Google Sheets e Excel Online permanece sem validação com contas institucionais reais.
+- Detalhes, fontes oficiais e resultados da verificação estão em [Consulta de adesão e saldo](docs/ADESOES.md).
 
 ## [0.1.1] - 2026-12-04
 
