@@ -4,14 +4,13 @@
 
 | Versão | Suportada |
 |--------|-----------|
-| 1.0.x  | ✅ Sim    |
-| < 1.0  | ❌ Não    |
+| Em desenvolvimento | Sem prazo de suporte garantido |
 
 ## Reportando Vulnerabilidades
 
 **NÃO** abra issues públicas para vulnerabilidades de segurança.
 
-Envie um relatório privado para: **security@[seu-dominio].gov.br** (ou abra um *Security Advisory* privado no GitHub).
+Quando o repositório estiver publicado, utilize um *Security Advisory* privado no GitHub. Não envie dados sensíveis em issues públicas.
 
 ### O que incluir no relatório
 - Descrição da vulnerabilidade e impacto potencial
@@ -19,10 +18,7 @@ Envie um relatório privado para: **security@[seu-dominio].gov.br** (ou abra um 
 - Versão/commit afetado
 - Sugestão de mitigação (se houver)
 
-### Tempo de resposta
-- Confirmação de recebimento: **48 horas**
-- Avaliação inicial: **5 dias úteis**
-- Correção e release: conforme severidade (CRITICAL: 72h, HIGH: 7 dias, MEDIUM: 30 dias)
+Não há prazo de resposta garantido.
 
 ## Proteção de Credenciais e Tokens
 
@@ -31,19 +27,18 @@ Todas as credenciais são gerenciadas via variáveis de ambiente **nunca commita
 
 | Variável | Descrição | Rotação |
 |----------|-----------|---------|
-| `NEXTAUTH_SECRET` | Chave secreta para assinatura JWT | A cada 90 dias |
+| `AUTH_SECRET` / `NEXTAUTH_SECRET` | Chave persistente para sessões hospedadas; o iniciador local gera uma chave temporária | Conforme política do operador |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth 2.0 Google Workspace | Conforme política do provedor |
 | `AZURE_AD_CLIENT_ID` / `AZURE_AD_CLIENT_SECRET` / `AZURE_AD_TENANT_ID` | OAuth 2.0 Azure AD / Entra ID | Conforme política do provedor |
-| `COMPRAS_GOV_API_URL` | Endpoint API Compras.gov.br | Não sensível (público) |
-| `BRASIL_API_URL` | Endpoint BrasilAPI | Não sensível (público) |
+| `PORTAL_TRANSPARENCIA_API_KEY` | Chave opcional para consultas CEIS/CNEP | Conforme política do provedor |
 
 ### Boas Práticas Implementadas
 1. **`.env.example`** versionado com placeholders — `.env.local`, `.env.production` **nunca** versionados
 2. **NextAuth v5** com `trustHost: true` e callbacks JWT armazenando `accessToken`, `refreshToken`, `provider`, `expiresAt` apenas no token criptografado
 3. **Tokens OAuth** nunca expostos no frontend — apenas no servidor (API routes, `getServerSession`)
-4. **Validação Zod** em todas as rotas API — previne injection e dados malformados
+4. **Validação de entrada** nas rotas que recebem dados de usuário, com esquemas Zod onde aplicável — reduz dados malformados e entradas inesperadas
 5. **Sanitização de texto** (`sanitizeSpreadsheetText`) — previne injeção de fórmulas (CWE-1236) em exportações Excel
-6. **Timeouts HTTP** (15s) — previne hanging requests em APIs externas
+6. **Timeouts HTTP** nas consultas externas — evita esperas indefinidas quando uma fonte não responde
 7. **Rate limiting** recomendado no proxy reverso (Vercel, Nginx, Cloudflare)
 
 ### Fluxo de Autenticação
@@ -71,8 +66,7 @@ Usuário → NextAuth (Google/Azure AD) → Callback → JWT criptografado (Http
 
 ## Dependências
 
-- `npm audit` executado no CI
-- Dependências atualizadas mensalmente via Dependabot (configure no GitHub)
+- Execute `npm audit` e avalie as dependências antes de distribuir uma versão.
 - Lockfile (`package-lock.json`) versionado para builds reprodutíveis
 
 ## Checklist de Deploy Seguro
@@ -85,7 +79,5 @@ Usuário → NextAuth (Google/Azure AD) → Callback → JWT criptografado (Http
 - [ ] Logs de aplicação não expõem tokens (verifique `console.log` em código)
 
 ## Contato
-
-Para dúvidas de segurança: **security@[seu-dominio].gov.br**
 
 Para questões gerais: abra uma [Discussion](../../discussions) ou [Issue](../../issues) (sem dados sensíveis).

@@ -5,7 +5,7 @@
  * @module lib/sheetMapping
  */
 import { ARPItem, SheetRowConsumo, SheetRowPermanente, SheetRowContrato, SheetType } from '@/types';
-import { enrichWithPncpLinks, enrichWithSaldoAdesao, formatContatoPlanilha, formatarResumoRegularidade, sanitizeCnpj } from './links';
+import { enrichWithPncpLinks, formatContatoPlanilha } from './links';
 import { FornecedorContato } from '@/types';
 
 /**
@@ -21,6 +21,18 @@ export function sanitizeSpreadsheetText(value: string): string {
   return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
+function saldoConfirmado(item: ARPItem): boolean {
+  const saldo = item.saldoAdesao;
+  return !!saldo && (saldo.statusValidacao === 'validado_oficial' || saldo.statusValidacao === 'validado_sem_adesoes') && saldo.quantidadeAceitaCompleta !== false;
+}
+
+function statusSaldo(item: ARPItem): string {
+  const saldo = item.saldoAdesao;
+  if (saldo?.indicador === 'vencido') return 'Vencido';
+  if (!saldoConfirmado(item)) return 'Saldo não confirmado';
+  return saldo?.indicador === 'esgotado' ? 'Esgotado' : saldo?.indicador === 'reduzido' ? 'Saldo Reduzido' : 'Disponível';
+}
+
 /**
  * Mapeia um item ARP para o layout de 23 colunas da aba `"Atas - Mat. Consumo"`.
  *
@@ -31,51 +43,44 @@ export function sanitizeSpreadsheetText(value: string): string {
  */
 export function mapToConsumoRow(item: ARPItem, rowIndex: number, contato?: FornecedorContato): SheetRowConsumo {
   const enriched = enrichWithPncpLinks(item);
-  const withSaldo = enrichWithSaldoAdesao(enriched, item.saldoAdesao?.quantidadeAutorizada || 0);
+  const withSaldo = enriched;
   
-  const quant = Math.floor(item.quantidadeAta / 2); // Col D = Col O / 2 (onde O = N/2)
-  const valorTotalAta = item.valorUnitarioAta * quant; // Col G = F * D
-  const diferenca = item.valorUnitarioEstimado > 0 
-    ? (item.valorUnitarioAta - item.valorUnitarioEstimado) / item.valorUnitarioEstimado 
-    : 0; // Col H = (F-E)/E
-  const quantDispAdesao = Math.floor(item.quantidadeAta / 2); // Col O = N/2
-  const saldoAdesao = withSaldo.saldoAdesao?.saldoDisponivelOrgao || quantDispAdesao; // Col Q
+  const quant = `=O${rowIndex}`;
+  const valorTotalAta = `=F${rowIndex}*D${rowIndex}`;
+  const diferenca = `=IFERROR((F${rowIndex}-E${rowIndex})/E${rowIndex},"")`;
+  const quantDispAdesao = `=N${rowIndex}/2`;
+  const saldoAdesao = `=IF(P${rowIndex}="","",IF(P${rowIndex}>=O${rowIndex},N${rowIndex}-P${rowIndex},IF(P${rowIndex}<=O${rowIndex},O${rowIndex},"")))`;
   
-  const contatoFormatado = formatContatoPlanilha(contato || (withSaldo.contatoFornecedor ? {
-      cnpj: withSaldo.niFornecedor || '',
-      razaoSocial: withSaldo.nomeRazaoSocialFornecedor || '',
-  } : null));
+  const contatoFormatado = formatContatoPlanilha(contato || withSaldo.contatoFornecedor || {
+    cnpj: withSaldo.niFornecedor || '',
+    razaoSocial: withSaldo.nomeRazaoSocialFornecedor || '',
+  });
   
   return {
     material: sanitizeSpreadsheetText(item.descricaoItem),
-    catmat: item.codigoCatmat,
+    catmat: sanitizeSpreadsheetText(item.codigoCatmat),
     marcaModelo: sanitizeSpreadsheetText(item.marcaModelo || ''),
     quant,
-    valorUnitEstimado: item.valorUnitarioEstimado,
+    valorUnitEstimado: item.valorUnitarioEstimado ?? '',
     valorUnitAta: item.valorUnitarioAta,
     valorTotalAta,
     diferenca,
     uasg: sanitizeSpreadsheetText(`${item.uasg} - ${item.orgaoNome}`),
     pregao: sanitizeSpreadsheetText(item.numeroCompra),
     numAta: sanitizeSpreadsheetText(item.numeroAta),
-    item: item.numeroItemAta,
+    item: item.numeroItem ? item.numeroItemAta : '',
     validadeAta: item.dataVigenciaFinal.split('T')[0],
     quantAta: item.quantidadeAta,
     quantDispAdesao,
-    autorizados: 0,
+    autorizados: saldoConfirmado(withSaldo) ? withSaldo.saldoAdesao?.quantidadeAutorizada ?? '' : '',
     saldoAdesao,
     contato: sanitizeSpreadsheetText(contatoFormatado),
     linkAtaPncp: enriched.linkAtaPncp || '',
     linkSaldoAdesao: enriched.linkAtaPncp || '', // Link para o PNCP como saldo
     linkEditalPncp: enriched.linkEditalPncp || '',
     linkPropostaItem: enriched.linkPropostaItem || '',
-    status: withSaldo.saldoAdesao?.indicador === 'esgotado' ? 'Esgotado' : 
-            withSaldo.saldoAdesao?.indicador === 'reduzido' ? 'Saldo Reduzido' :
-            withSaldo.saldoAdesao?.indicador === 'vencido' ? 'Vencido' : 'Disponível',
-    regularidade: sanitizeSpreadsheetText(formatarResumoRegularidade({ 
-      tcuOk: true, // TODO: substituir por verificação real
-      dataVerificacao: new Date()
-    })),
+    status: statusSaldo(withSaldo),
+    regularidade: 'Não verificada',
   };
 }
 
@@ -89,15 +94,15 @@ export function mapToConsumoRow(item: ARPItem, rowIndex: number, contato?: Forne
  */
 export function mapToPermanenteRow(item: ARPItem, rowIndex: number, contato?: FornecedorContato): SheetRowPermanente {
   const enriched = enrichWithPncpLinks(item);
-  const withSaldo = enrichWithSaldoAdesao(enriched, item.saldoAdesao?.quantidadeAutorizada || 0);
+  const withSaldo = enriched;
   
-  const dispAdesao = Math.floor(item.quantidadeAta / 2); // Col E = ROUNDDOWN(D/2,0)
-  const valorTotal = dispAdesao * item.valorUnitarioAta; // Col G = E * F
+  const dispAdesao = `=ROUNDDOWN(D${rowIndex}/2,0)`;
+  const valorTotal = `=E${rowIndex}*F${rowIndex}`;
   
-  const contatoFormatado = formatContatoPlanilha(contato || (withSaldo.contatoFornecedor ? {
-      cnpj: withSaldo.niFornecedor || '',
-      razaoSocial: withSaldo.nomeRazaoSocialFornecedor || '',
-  } : null));
+  const contatoFormatado = formatContatoPlanilha(contato || withSaldo.contatoFornecedor || {
+    cnpj: withSaldo.niFornecedor || '',
+    razaoSocial: withSaldo.nomeRazaoSocialFornecedor || '',
+  });
   
   return {
     idAtaPncp: enriched.linkAtaPncp || '',
@@ -110,25 +115,20 @@ export function mapToPermanenteRow(item: ARPItem, rowIndex: number, contato?: Fo
     uasg: sanitizeSpreadsheetText(`${item.uasg} - ${item.orgaoNome}`),
     pregao: sanitizeSpreadsheetText(item.numeroCompra),
     numAta: sanitizeSpreadsheetText(item.numeroAta),
-    item: item.numeroItemAta.toString(),
+    item: item.numeroItem ? item.numeroItemAta.toString() : '',
     validadeAta: item.dataVigenciaFinal.split('T')[0],
     processoSipac: '',
     contato: sanitizeSpreadsheetText(contatoFormatado),
-    status: withSaldo.saldoAdesao?.indicador === 'esgotado' ? 'Esgotado' : 
-            withSaldo.saldoAdesao?.indicador === 'reduzido' ? 'Saldo Reduzido' :
-            withSaldo.saldoAdesao?.indicador === 'vencido' ? 'Vencido' : 'Disponível',
+    status: statusSaldo(withSaldo),
     linkSaldoAdesao: enriched.linkAtaPncp || '',
     linkItemPncp: enriched.linkAtaPncp || '',
     linkProposta: enriched.linkPropostaItem || '',
     notaEmpenho: '',
     contrato: '',
-    vigencia: item.dataVigenciaFinal.split('T')[0],
+    vigencia: '',
     gestaoContrato: '',
     diasEncerramento: '',
-    regularidade: sanitizeSpreadsheetText(formatarResumoRegularidade({ 
-      tcuOk: true, // TODO: substituir por verificação real
-      dataVerificacao: new Date()
-    })),
+    regularidade: 'Não verificada',
   };
 }
 
@@ -142,47 +142,42 @@ export function mapToPermanenteRow(item: ARPItem, rowIndex: number, contato?: Fo
  */
 export function mapToContratoRow(item: ARPItem, rowIndex: number, contato?: FornecedorContato): SheetRowContrato {
   const enriched = enrichWithPncpLinks(item);
-  const withSaldo = enrichWithSaldoAdesao(enriched, item.saldoAdesao?.quantidadeAutorizada || 0);
+  const withSaldo = enriched;
   
-  const quantDispAdesao = Math.floor(item.quantidadeAta / 2);
-  const saldoAdesao = withSaldo.saldoAdesao?.saldoDisponivelOrgao || quantDispAdesao;
+  const quantDispAdesao = `=K${rowIndex}/2`;
+  const saldoAdesao = `=IF(M${rowIndex}="","",IF(M${rowIndex}>=L${rowIndex},K${rowIndex}-M${rowIndex},IF(M${rowIndex}<=L${rowIndex},L${rowIndex},"")))`;
   
-  const contatoFormatado = formatContatoPlanilha(contato || (withSaldo.contatoFornecedor ? {
-      cnpj: withSaldo.niFornecedor || '',
-      razaoSocial: withSaldo.nomeRazaoSocialFornecedor || '',
-  } : null));
+  const contatoFormatado = formatContatoPlanilha(contato || withSaldo.contatoFornecedor || {
+    cnpj: withSaldo.niFornecedor || '',
+    razaoSocial: withSaldo.nomeRazaoSocialFornecedor || '',
+  });
   
   return {
     material: sanitizeSpreadsheetText(item.descricaoItem),
     marcaModelo: sanitizeSpreadsheetText(item.marcaModelo || ''),
-    quant: quantDispAdesao,
+    quant: `=L${rowIndex}`,
     valorUnitario: item.valorUnitarioAta,
-    valorTotal: item.valorUnitarioAta * quantDispAdesao,
+    valorTotal: `=D${rowIndex}*C${rowIndex}`,
     uasg: sanitizeSpreadsheetText(`${item.uasg} - ${item.orgaoNome}`),
     pregao: sanitizeSpreadsheetText(item.numeroCompra),
     numAta: sanitizeSpreadsheetText(item.numeroAta),
-    item: item.numeroItemAta.toString(),
+    item: item.numeroItem ? item.numeroItemAta.toString() : '',
     validadeAta: item.dataVigenciaFinal.split('T')[0],
     quantAta: item.quantidadeAta,
     quantDispAdesao,
-    autorizados: 0,
+    autorizados: saldoConfirmado(withSaldo) ? withSaldo.saldoAdesao?.quantidadeAutorizada ?? '' : '',
     saldoAdesao,
     processoSei: '',
     contato: sanitizeSpreadsheetText(contatoFormatado),
-    status: withSaldo.saldoAdesao?.indicador === 'esgotado' ? 'Esgotado' : 
-            withSaldo.saldoAdesao?.indicador === 'reduzido' ? 'Saldo Reduzido' :
-            withSaldo.saldoAdesao?.indicador === 'vencido' ? 'Vencido' : 'Disponível',
+    status: statusSaldo(withSaldo),
     linkPesquisaAtas: `https://contratos.sistema.gov.br/transparencia/arp-item?palavra_chave=${encodeURIComponent(item.descricaoItem)}`,
     linkItemPncp: enriched.linkAtaPncp || '',
     notaEmpenho: '',
     contrato: '',
-    vigencia: item.dataVigenciaFinal.split('T')[0],
+    vigencia: '',
     gestaoContrato: '',
     diasEncerramento: '',
-    regularidade: sanitizeSpreadsheetText(formatarResumoRegularidade({ 
-      tcuOk: true, // TODO: substituir por verificação real
-      dataVerificacao: new Date()
-    })),
+    regularidade: 'Não verificada',
   };
 }
 
@@ -198,8 +193,17 @@ export function rowsToSheetValues<T extends object>(
   rows: T[], 
   _headers: string[]
 ): (string | number)[][] {
-  void _headers;
-  return rows.map(row => Object.values(row).map(value => value ?? ''));
+  return rows.map(row => Object.values(row).slice(0, _headers.length).map(value => value ?? ''));
+}
+
+export function rowsForGoogleAppend(items: ARPItem[], type: SheetType): (string | number)[][] {
+  const { map, headers } = getSheetMapper(type);
+  const formulaColumns = type === 'consumo' ? [3, 6, 7, 14, 16] : type === 'permanente' ? [4, 6] : [2, 4, 11, 13];
+  return rowsToSheetValues(items.map(item => map(item, 3)), headers).map(row => row.map((value, index) =>
+    formulaColumns.includes(index) && typeof value === 'string'
+      ? value.replace(/\b([A-Z]+)3\b/g, (_, column: string) => `INDEX(${column}:${column},ROW())`)
+      : value
+  ));
 }
 
 /**
@@ -212,7 +216,7 @@ export function getConsumoHeaders(): string[] {
     'Valor Unit. Ata', 'Valor Total Ata', 'Diferença', 'UASG', 'Pregão',
     'Nº Ata', 'Item', 'Validade Ata', 'Quant. Ata', 'Quant. Disp. p/ Adesão',
     'Autorizados', 'Saldo p/ Adesão', 'Contato', 'Link Ata PNCP', 'Link Saldo de Adesão',
-    'Link Edital PNCP', 'Link Proposta do Item', 'Status', 'Regularidade'
+    'Link Edital PNCP', 'Link Proposta do Item', 'Status'
   ];
 }
 
@@ -226,7 +230,7 @@ export function getPermanenteHeaders(): string[] {
     'Valor Unitário', 'Valor Total (Máx. Adesão)', 'UASG (Órgão Gerenciador)',
     'Pregão', 'Nº Ata', 'Item', 'Validade Ata', 'Processo SIPAC', 'Contato',
     'Status', 'Link Saldo de Adesão', 'Link item - PNCP', 'Link - Proposta',
-    'NOTA DE EMPENHO', 'CONTRATO', 'VIGÊNCIA', 'GESTÃO DO CONTRATO', 'DIAS P/ ENCERRAMENTO', 'Regularidade'
+    'NOTA DE EMPENHO', 'CONTRATO', 'VIGÊNCIA', 'GESTÃO DO CONTRATO', 'DIAS P/ ENCERRAMENTO'
   ];
 }
 
@@ -240,7 +244,7 @@ export function getContratoHeaders(): string[] {
     'UASG', 'Pregão', 'Nº Ata', 'Item', 'Validade Ata', 'Quant. Ata',
     'Quant. Disp. p/ Adesão', 'Autorizados', 'Saldo p/ Adesão', 'Processo SEI',
     'Contato', 'Status', 'Link Pesquisa Atas', 'Link item - PNCP',
-    'NOTA DE EMPENHO', 'CONTRATO', 'VIGÊNCIA', 'GESTÃO DO CONTRATO', 'DIAS P/ ENCERRAMENTO', 'Regularidade'
+    'NOTA DE EMPENHO', 'CONTRATO', 'VIGÊNCIA', 'GESTÃO DO CONTRATO', 'DIAS P/ ENCERRAMENTO'
   ];
 }
 

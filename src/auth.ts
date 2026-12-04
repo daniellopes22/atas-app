@@ -11,6 +11,8 @@ import NextAuth from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
 import AzureADProvider from 'next-auth/providers/azure-ad';
 import 'next-auth/jwt';
+import { getProviderAvailability } from '@/lib/providerConfig';
+import { getAuthSecret } from '@/lib/authSecret';
 
 /** Extensão de tipos da sessão client-side do NextAuth */
 declare module 'next-auth' {
@@ -38,10 +40,12 @@ declare module 'next-auth/jwt' {
  * @description `trustHost: true` habilita execução atrás de proxies reversos (Vercel).
  * Os escopos OAuth solicitam acesso offline (`refreshToken`) e leitura/escrita em planilhas.
  */
+const availability = getProviderAvailability();
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   providers: [
-    GoogleProvider({
+    ...(availability.google ? [GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
       authorization: {
@@ -51,17 +55,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           prompt: 'consent',
         },
       },
-    }),
-    AzureADProvider({
+    })] : []),
+    ...(availability.microsoft ? [AzureADProvider({
       clientId: process.env.AZURE_AD_CLIENT_ID!,
       clientSecret: process.env.AZURE_AD_CLIENT_SECRET!,
+      issuer: `https://login.microsoftonline.com/${process.env.AZURE_AD_TENANT_ID?.trim() || 'common'}/v2.0`,
       authorization: {
         params: {
           scope: 'https://graph.microsoft.com/Files.ReadWrite User.Read openid email profile offline_access',
-          tenant: process.env.AZURE_AD_TENANT_ID || 'common',
         },
       },
-    }),
+    })] : []),
   ],
   callbacks: {
       async jwt({ token, account }) {
@@ -83,5 +87,5 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn: '/login',
     error: '/login',
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: getAuthSecret(),
 });

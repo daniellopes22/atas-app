@@ -11,9 +11,10 @@ import { NextResponse } from 'next/server';
 import { NextRequest } from 'next/server';
 import { getServerAccessToken } from '@/lib/serverAuth';
 import { spreadsheetQuerySchema, spreadsheetWriteSchema } from '@/lib/validation';
-import { appendRowsToSheet, getSpreadsheetSheets } from '@/lib/googleSheets';
+import { appendRowsToSheet, getExistingRows as getGoogleRows, getSpreadsheetSheets } from '@/lib/googleSheets';
 import { ARPItem, SheetType } from '@/types';
-import { appendRowsToExcel, getSpreadsheetSheets as getExcelSheets } from '@/lib/microsoftGraph';
+import { appendRowsToExcel, getExistingRows as getExcelRows, getSpreadsheetSheets as getExcelSheets } from '@/lib/microsoftGraph';
+import { duplicateIndexes } from '@/lib/sheetDuplicates';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -36,7 +37,24 @@ export async function POST(req: NextRequest) {
 
     const parsed = spreadsheetWriteSchema.safeParse(await req.json());
     if (!parsed.success) return NextResponse.json({ error: 'Dados da planilha inválidos.' }, { status: 400 });
-    const { items, sheetType, spreadsheetId, sheetName, provider, driveId } = parsed.data as unknown as { items: ARPItem[]; sheetType: SheetType; spreadsheetId: string; sheetName: string; provider: 'google' | 'microsoft'; driveId?: string };
+    const { items, sheetType, spreadsheetId, sheetName, provider, driveId, duplicateAction } = parsed.data as unknown as { items: ARPItem[]; sheetType: SheetType; spreadsheetId: string; sheetName: string; provider: 'google' | 'microsoft'; driveId?: string; duplicateAction: 'check' | 'skip' | 'include' };
+    if (!(await getServerAccessToken(req, provider))) return NextResponse.json({ error: 'Sua conexão expirou ou pertence a outra conta. Entre novamente.' }, { status: 401 });
+
+    const existingRows = provider === 'google'
+      ? await getGoogleRows(accessToken, spreadsheetId, sheetName)
+      : await getExcelRows(accessToken, spreadsheetId, sheetName, driveId);
+    const duplicateIndices = duplicateIndexes(items, existingRows, sheetType);
+    if (duplicateIndices.length && duplicateAction === 'check') {
+      return NextResponse.json({
+        duplicates: duplicateIndices.map(index => ({
+          index, numeroAta: items[index].numeroAta, numeroItem: items[index].numeroItemAta,
+        })),
+      }, { status: 409 });
+    }
+    const toWrite = duplicateAction === 'skip'
+      ? items.filter((_, index) => !duplicateIndices.includes(index))
+      : items;
+    if (toWrite.length === 0) return NextResponse.json({ success: true, updatedRows: 0 });
 
     let result;
     if (provider === 'google') {
@@ -44,7 +62,7 @@ export async function POST(req: NextRequest) {
         accessToken,
         spreadsheetId,
         sheetName,
-        items,
+        toWrite,
         sheetType
       );
     } else if (provider === 'microsoft') {
@@ -52,7 +70,7 @@ export async function POST(req: NextRequest) {
         accessToken,
         spreadsheetId,
         sheetName,
-        items,
+        toWrite,
         sheetType,
         driveId
       );
@@ -93,6 +111,7 @@ export async function GET(req: NextRequest) {
     const parsed = spreadsheetQuerySchema.safeParse({ spreadsheetId: searchParams.get('spreadsheetId'), provider: searchParams.get('provider'), driveId: searchParams.get('driveId') || undefined });
     if (!parsed.success) return NextResponse.json({ error: 'Dados da planilha inválidos.' }, { status: 400 });
     const { spreadsheetId, provider, driveId } = parsed.data;
+    if (!(await getServerAccessToken(req, provider))) return NextResponse.json({ error: 'Sua conexão expirou ou pertence a outra conta. Entre novamente.' }, { status: 401 });
 
     let sheets: string[] = [];
     if (provider === 'google') {

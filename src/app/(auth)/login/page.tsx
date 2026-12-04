@@ -1,11 +1,33 @@
 'use client';
 
 import { signIn } from 'next-auth/react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Monitor } from 'lucide-react';
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<{ google: boolean; microsoft: boolean } | null>(null);
+  const [statusError, setStatusError] = useState(false);
+  const [localMode, setLocalMode] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/connection-status', { cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error('Configuração indisponível.');
+        return response.json();
+      })
+      .then(data => { if (active) setAvailability({ google: data.google === true, microsoft: data.microsoft === true }); })
+      .catch(() => { if (active) setStatusError(true); });
+    fetch('/api/local-mode', { cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error('Configuração indisponível.');
+        return response.json();
+      })
+      .then(data => { if (active) setLocalMode(data.enabled === true); })
+      .catch(() => { if (active) setStatusError(true); });
+    return () => { active = false; };
+  }, []);
 
   const handleSignIn = (provider: 'google' | 'azure-ad') => {
     setIsLoading(provider);
@@ -33,7 +55,7 @@ export default function LoginPage() {
             {/* Google */}
             <button
               onClick={() => handleSignIn('google')}
-              disabled={!!isLoading}
+              disabled={!!isLoading || !availability?.google}
               className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-gray-200 rounded-xl hover:bg-gray-50 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -49,7 +71,7 @@ export default function LoginPage() {
             {/* Microsoft */}
             <button
               onClick={() => handleSignIn('azure-ad')}
-              disabled={!!isLoading}
+              disabled={!!isLoading || !availability?.microsoft}
               className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-gray-200 rounded-xl hover:bg-gray-50 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Monitor className="w-5 h-5 text-gray-700" />
@@ -57,6 +79,14 @@ export default function LoginPage() {
               {isLoading === 'azure-ad' && <span className="animate-spin">⏳</span>}
             </button>
           </div>
+          {(statusError || (availability && (!availability.google || !availability.microsoft))) && (
+            <p role="alert" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              {statusError ? 'Não foi possível verificar a configuração da conexão.' : localMode
+                ? 'A conexão desativada ainda não foi configurada pelo administrador. Você pode pesquisar e exportar sem entrar.'
+                : 'A conexão desativada ainda não foi configurada pelo administrador. Para pesquisar sem entrar, use o aplicativo portátil.'}
+            </p>
+          )}
+          {localMode && <a href="/buscar" className="mt-4 block text-center text-sm text-blue-700 underline">Voltar à pesquisa</a>}
 
           {/* Informações */}
           <div className="mt-6 p-4 bg-blue-50 rounded-xl border border-blue-100">
@@ -66,12 +96,12 @@ export default function LoginPage() {
               <li>• Selecione sua planilha no Google Drive ou OneDrive/SharePoint</li>
               <li>• Pesquise atas por PDM, CATMAT, palavra-chave, esfera, etc.</li>
               <li>• Marque os itens desejados e clique em &quot;Incluir na Planilha&quot;</li>
-              <li>• Os dados são inseridos preservando todas as fórmulas originais</li>
+              <li>• A inclusão em planilhas ainda está em testes; não use arquivos reais</li>
             </ul>
           </div>
 
-          <p className="text-center text-xs text-gray-400 mt-6">
-            Dados fornecidos pela API de Dados Abertos do Compras.gov.br
+          <p className="text-center text-sm text-gray-500 mt-6">
+            Dados fornecidos pelo Portal de Dados Abertos do Compras.gov.br
           </p>
         </div>
       </div>

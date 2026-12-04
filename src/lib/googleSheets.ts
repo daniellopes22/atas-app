@@ -7,7 +7,7 @@
  */
 import { google, sheets_v4 } from 'googleapis';
 import { ARPItem, SheetType, ConnectedSpreadsheet } from '@/types';
-import { getSheetMapper, rowsToSheetValues } from './sheetMapping';
+import { getSheetMapper, rowsForGoogleAppend } from './sheetMapping';
 
 /**
  * Instancia o cliente autenticado do Google Sheets API v4.
@@ -75,6 +75,16 @@ export async function getSpreadsheetSheets(accessToken: string, spreadsheetId: s
   return (response.data.sheets || []).map(s => s.properties?.title || '');
 }
 
+export async function getExistingRows(accessToken: string, spreadsheetId: string, sheetName: string): Promise<unknown[][]> {
+  const sheets = getSheetsClient(accessToken);
+  const response = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: `'${sheetName}'!A3:X`,
+    valueRenderOption: 'FORMATTED_VALUE',
+  });
+  return response.data.values ?? [];
+}
+
 /**
  * Anexa itens ARP a uma aba específica do Google Sheets, criando cabeçalhos se estiver vazia.
  *
@@ -94,10 +104,10 @@ export async function appendRowsToSheet(
   sheetName: string,
   items: ARPItem[],
   type: SheetType
-): Promise<{ success: boolean; updatedRows?: number; error?: string }> {
+): Promise<{ success: boolean; updatedRows?: number; updatedRange?: string; error?: string }> {
   try {
     const sheets = getSheetsClient(accessToken);
-    const { map, headers } = getSheetMapper(type);
+    const { headers } = getSheetMapper(type);
     
     // Verificar se a aba existe
     const sheetNames = await getSpreadsheetSheets(accessToken, spreadsheetId);
@@ -108,45 +118,38 @@ export async function appendRowsToSheet(
     // Verificar se a aba tem cabeçalho
     const checkResponse = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `${sheetName}!A1:W1`,
+      range: `'${sheetName}'!A2:X2`,
     });
     
-    let startRow = 1;
     if (!checkResponse.data.values || checkResponse.data.values.length === 0) {
-      // Adicionar cabeçalho
+      // Adicionar cabeçalho na segunda linha
       await sheets.spreadsheets.values.update({
         spreadsheetId,
-        range: `${sheetName}!A1`,
+        range: `'${sheetName}'!A2`,
         valueInputOption: 'RAW',
         requestBody: { values: [headers] },
       });
-      startRow = 2;
-    } else {
-      // Encontrar próxima linha vazia
-      const allData = await sheets.spreadsheets.values.get({
-        spreadsheetId,
-        range: `${sheetName}!A:A`,
-      });
-      startRow = (allData.data.values?.length || 1) + 1;
     }
 
-    // Preparar valores
-    const rows = items.map((item, index) => map(item, startRow + index));
-    const values = rowsToSheetValues(rows, headers);
+    // O append escolhe a linha no servidor. Referências relativas evitam usar
+    // uma linha calculada antes de outra pessoa acrescentar dados.
+    const values = rowsForGoogleAppend(items, type);
 
-    // Inserir dados
-    const range = `${sheetName}!A${startRow}`;
     const response = await sheets.spreadsheets.values.append({
       spreadsheetId,
-      range,
+      range: `'${sheetName}'!A2:X`,
       valueInputOption: 'USER_ENTERED',
       insertDataOption: 'INSERT_ROWS',
       requestBody: { values },
     });
 
+    if (!response.data.updates?.updatedRange || response.data.updates.updatedRows !== items.length) {
+      throw new Error('A planilha não confirmou todas as linhas. Verifique antes de tentar novamente.');
+    }
     return {
       success: true,
-      updatedRows: response.data.updates?.updatedRows || 0,
+      updatedRows: response.data.updates.updatedRows,
+      updatedRange: response.data.updates.updatedRange,
     };
   } catch (error: unknown) {
     console.error('Erro ao escrever no Google Sheets:', error);

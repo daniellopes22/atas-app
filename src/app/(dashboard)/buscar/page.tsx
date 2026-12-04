@@ -1,17 +1,22 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SearchForm } from '@/components/SearchForm';
 import ResultsTable from '@/components/ResultsTable';
 import ExportButtons from '@/components/ExportButtons';
-import SpreadsheetPicker from '@/components/SpreadsheetPicker';
-import SpreadsheetConnectionBar from '@/components/SpreadsheetConnectionBar';
-import ItemDetailsDrawer from '@/components/ItemDetailsDrawer';
 import AtaGroupedResults from '@/components/AtaGroupedResults';
+import SpreadsheetPicker from '@/components/SpreadsheetPicker';
+import ItemDetailDrawer from '@/components/ItemDetailsDrawer';
 import { ARPItem, ConnectedSpreadsheet, SheetType, SearchFilters } from '@/types';
-import { LogOut, Menu, X, FileSpreadsheet } from 'lucide-react';
+import { itemSelectionKey } from '@/lib/itemSelection';
+import { SELECTION_STORAGE_KEY, readSelection, serializeSelection } from '@/lib/selectedStorage';
+import { filterResults, initialResultFilters } from '@/lib/filterResults';
+import { FilterPills } from '@/components/FilterPills';
+import HealthStatusBanner from '@/components/HealthStatusBanner';
+import { marcaResponseSchema, saldoAdesaoSchema } from '@/lib/validation';
+import { LogOut, X, FileSpreadsheet, ExternalLink } from 'lucide-react';
 
 // Force dynamic rendering for this page
 export const dynamic = 'force-dynamic';
@@ -21,9 +26,28 @@ export default function BuscarPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [items, setItems] = useState<ARPItem[]>([]);
+  const [lastFilters, setLastFilters] = useState<SearchFilters | null>(null);
+  const [pageInfo, setPageInfo] = useState({ pagina: 1, totalPaginas: 0 });
   const [isLoading, setIsLoading] = useState(false);
+  const [slowSearch, setSlowSearch] = useState(false);
+  const [unknownSpheres, setUnknownSpheres] = useState(0);
+  const searchController = useRef<AbortController | null>(null);
+  const balanceController = useRef<AbortController | null>(null);
+  const brandController = useRef<AbortController | null>(null);
+  const [balanceStatus, setBalanceStatus] = useState<Record<string, 'loading' | 'done' | 'error'>>({});
+  const [brandStatus, setBrandStatus] = useState<Record<string, 'loading' | 'done' | 'none' | 'ambiguous' | 'error'>>({});
+  const [brandErrors, setBrandErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [selectedItems, setSelectedItems] = useState<Record<string, boolean>>({});
+  const [selectedRecords, setSelectedRecords] = useState<Record<string, ARPItem>>({});
+  const [selectionStorageStatus, setSelectionStorageStatus] = useState<'loading' | 'saved' | 'error'>('loading');
+  const [uasgOrgao, setUasgOrgao] = useState('');
+  const [uasgRascunho, setUasgRascunho] = useState('');
+  const [uasgError, setUasgError] = useState('');
+  const [confirmShutdown, setConfirmShutdown] = useState(false);
+  const [shutdownError, setShutdownError] = useState('');
+  const [shuttingDown, setShuttingDown] = useState(false);
+  const [shutdownDone, setShutdownDone] = useState(false);
+  const selectedItems = useMemo(() => Object.fromEntries(Object.keys(selectedRecords).map(key => [key, true])), [selectedRecords]);
   const [sheetType, setSheetType] = useState<SheetType>('consumo');
   const [showPicker, setShowPicker] = useState(false);
   const [connectedSpreadsheet, setConnectedSpreadsheet] = useState<ConnectedSpreadsheet | null>(() => {
@@ -37,21 +61,175 @@ export default function BuscarPage() {
     }
     return null;
   });
-  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [detailItem, setDetailItem] = useState<ARPItem | null>(null);
-  const [viewMode, setViewMode] = useState<'agrupado' | 'lista'>('agrupado');
+  const [viewMode, setViewMode] = useState<'agrupado' | 'lista'>('lista');
+  const [resultFilters, setResultFilters] = useState(initialResultFilters);
+  const [localMode, setLocalMode] = useState<boolean | null>(null);
+  const [referenceDate, setReferenceDate] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [duplicates, setDuplicates] = useState<Array<{ index: number; numeroAta: string; numeroItem: number }> | null>(null);
+  const [resolvingDuplicates, setResolvingDuplicates] = useState(false);
 
-  // Verificar autenticação
   useEffect(() => {
-    if (status === 'unauthenticated') {
+    let savedUasg = '';
+    try {
+      savedUasg = window.localStorage.getItem('pesquisa-atas-uasg-v1') || '';
+      if (savedUasg && !/^\d{1,12}$/.test(savedUasg)) throw new Error('UASG armazenada inválida.');
+      setUasgOrgao(savedUasg);
+      setUasgRascunho(savedUasg);
+    } catch (error) {
+      console.error('Não foi possível restaurar a UASG:', error);
+      setUasgError('Não foi possível restaurar a UASG. Informe-a novamente para revalidar os saldos.');
+      savedUasg = '';
+    }
+    try {
+      const saved = window.localStorage.getItem(SELECTION_STORAGE_KEY);
+      if (saved) {
+        const selection = readSelection(saved);
+        for (const [key, item] of Object.entries(selection)) {
+          if (item.saldoAdesao && (item.saldoAdesao.uasgProprioOrgao || '') !== savedUasg) selection[key] = { ...item, saldoAdesao: undefined };
+          if (item.uasgReferenciaLimiteManual !== savedUasg) selection[key] = { ...selection[key], limiteManualAdesao: undefined, justificativaLimiteManual: undefined, uasgReferenciaLimiteManual: undefined };
+        }
+        setSelectedRecords(selection);
+      }
+      setSelectionStorageStatus('saved');
+    } catch (error) {
+      console.error('Não foi possível restaurar a seleção:', error);
+      setSelectionStorageStatus('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectionStorageStatus !== 'saved') return;
+    try {
+      window.localStorage.setItem(SELECTION_STORAGE_KEY, serializeSelection(selectedRecords));
+    } catch (error) {
+      console.error('Não foi possível salvar a seleção:', error);
+      setSelectionStorageStatus('error');
+    }
+  }, [selectedRecords, selectionStorageStatus]);
+
+  useEffect(() => {
+    return () => { searchController.current?.abort(); balanceController.current?.abort(); brandController.current?.abort(); };
+  }, []);
+
+  const loadReferenceDate = useCallback(async () => {
+    setDateError(null);
+    try {
+      const response = await fetch('/api/data-referencia', { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok || typeof data.data !== 'string') throw new Error(data.error || 'Não foi possível confirmar a data atual.');
+      setReferenceDate(data.data);
+    } catch (error) {
+      setDateError(error instanceof Error ? error.message : 'Não foi possível confirmar a data atual.');
+    }
+  }, []);
+
+  useEffect(() => { void loadReferenceDate(); }, [loadReferenceDate]);
+
+  useEffect(() => {
+    fetch('/api/local-mode')
+      .then(response => response.json())
+      .then(data => setLocalMode(data.enabled === true))
+      .catch(() => setLocalMode(false));
+  }, []);
+
+  useEffect(() => {
+    if (status === 'unauthenticated' && localMode === false) {
       router.push('/login');
     }
-  }, [status, router]);
+  }, [status, router, localMode]);
 
-  const activeProvider: 'google' | 'microsoft' =
-    session?.provider === 'azure-ad' ? 'microsoft' : 'google';
+
+  const loadBalances = useCallback((results: ARPItem[]) => {
+    const controller = new AbortController();
+    balanceController.current = controller;
+    setBalanceStatus(Object.fromEntries(results.map(item => [itemSelectionKey(item), 'loading'])));
+    let next = 0;
+    const worker = async () => {
+      while (next < results.length && !controller.signal.aborted) {
+        const item = results[next++];
+        const key = itemSelectionKey(item);
+        try {
+          const response = await fetch('/api/atas/adesoes', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({ numeroAta: item.numeroAtaRegistroPreco, unidadeGerenciadora: item.codigoUnidadeGerenciadora, numeroItem: item.numeroItem, quantidadeAta: item.quantidadeAta, uasgProprioOrgao: uasgOrgao || undefined }),
+          });
+          if (!response.ok) throw new Error('Consulta de adesões não concluída.');
+          const data = await response.json();
+          const saldo = saldoAdesaoSchema.parse(data.saldo);
+          if (controller.signal.aborted) return;
+          setItems(previous => previous.map(current => itemSelectionKey(current) === key && !current.saldoAdesao ? { ...current, saldoAdesao: saldo } : current));
+          setSelectedRecords(previous => previous[key] && !previous[key].saldoAdesao ? { ...previous, [key]: { ...previous[key], saldoAdesao: saldo } } : previous);
+          setDetailItem(previous => previous && itemSelectionKey(previous) === key && !previous.saldoAdesao ? { ...previous, saldoAdesao: saldo } : previous);
+          setBalanceStatus(previous => ({ ...previous, [key]: 'done' }));
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          console.error('Não foi possível consultar as adesões do item:', error);
+          setBalanceStatus(previous => previous[key] === 'done' ? previous : { ...previous, [key]: 'error' });
+        }
+      }
+    };
+    for (let i = 0; i < Math.min(results.length, 3); i++) void worker();
+  }, [uasgOrgao]);
+
+  const consultBrand = useCallback(async (item: ARPItem, signal: AbortSignal) => {
+    const key = itemSelectionKey(item);
+    setBrandStatus(previous => ({ ...previous, [key]: 'loading' }));
+    setBrandErrors(previous => ({ ...previous, [key]: '' }));
+    try {
+      const response = await fetch('/api/atas/marca', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+        body: JSON.stringify({ idCompra: item.idCompra, numeroItem: item.numeroItem, codigoCatmat: item.codigoCatmat, niFornecedor: item.niFornecedor }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Não foi possível consultar a marca.');
+      const result = marcaResponseSchema.parse(body);
+      if (signal.aborted) return;
+      if (result.situacao === 'encontrada') {
+        setItems(previous => previous.map(current => itemSelectionKey(current) === key ? { ...current, marcaModelo: result.marca } : current));
+        setSelectedRecords(previous => previous[key] ? { ...previous, [key]: { ...previous[key], marcaModelo: result.marca } } : previous);
+        setDetailItem(previous => previous && itemSelectionKey(previous) === key ? { ...previous, marcaModelo: result.marca } : previous);
+        setBrandStatus(previous => ({ ...previous, [key]: 'done' }));
+      } else {
+        setItems(previous => previous.map(current => itemSelectionKey(current) === key ? { ...current, marcaModelo: '' } : current));
+        setSelectedRecords(previous => previous[key] ? { ...previous, [key]: { ...previous[key], marcaModelo: '' } } : previous);
+        setDetailItem(previous => previous && itemSelectionKey(previous) === key ? { ...previous, marcaModelo: '' } : previous);
+        setBrandStatus(previous => ({ ...previous, [key]: result.situacao === 'ambiguo' ? 'ambiguous' : 'none' }));
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error('Não foi possível consultar a marca:', error);
+      setItems(previous => previous.map(current => itemSelectionKey(current) === key ? { ...current, marcaModelo: '' } : current));
+      setSelectedRecords(previous => previous[key] ? { ...previous, [key]: { ...previous[key], marcaModelo: '' } } : previous);
+      setDetailItem(previous => previous && itemSelectionKey(previous) === key ? { ...previous, marcaModelo: '' } : previous);
+      setBrandErrors(previous => ({ ...previous, [key]: error instanceof Error ? error.message : 'Não foi possível consultar a marca.' }));
+      setBrandStatus(previous => ({ ...previous, [key]: 'error' }));
+    }
+  }, []);
+
+  const loadBrands = useCallback((results: ARPItem[]) => {
+    const controller = new AbortController();
+    brandController.current = controller;
+    setBrandStatus(Object.fromEntries(results.map(item => [itemSelectionKey(item), 'loading'])));
+    setBrandErrors({});
+    let next = 0;
+    const worker = async () => {
+      while (next < results.length && !controller.signal.aborted) await consultBrand(results[next++], controller.signal);
+    };
+    for (let i = 0; i < Math.min(results.length, 3); i++) void worker();
+  }, [consultBrand]);
 
   const handleSearch = useCallback(async (filters: SearchFilters) => {
+    balanceController.current?.abort();
+    brandController.current?.abort();
+    setBrandStatus(previous => Object.fromEntries(Object.entries(previous).map(([key, state]) => [key, state === 'loading' ? 'error' : state])));
+    setBalanceStatus(previous => Object.fromEntries(Object.entries(previous).map(([key, state]) => [key, state === 'loading' ? 'error' : state])));
+    const controller = new AbortController();
+    searchController.current = controller;
+    const slowTimer = window.setTimeout(() => setSlowSearch(true), 20_000);
+    setSlowSearch(false);
+    setUnknownSpheres(0);
     setIsLoading(true);
     setError(null);
     try {
@@ -59,6 +237,7 @@ export default function BuscarPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(filters),
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -67,39 +246,133 @@ export default function BuscarPage() {
       }
 
       const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (typeof data.referenceDate !== 'string') throw new Error('O Portal não informou a data de referência da pesquisa.');
+      setReferenceDate(data.referenceDate);
       setItems(data.items || []);
+      setSelectedRecords(previous => {
+        const next = { ...previous };
+        for (const item of data.items as ARPItem[]) {
+          const key = itemSelectionKey(item);
+          if (next[key]) next[key] = {
+            ...item,
+            quantidadeDesejadaAdesao: next[key].quantidadeDesejadaAdesao,
+            limiteManualAdesao: next[key].limiteManualAdesao,
+            justificativaLimiteManual: next[key].justificativaLimiteManual,
+            uasgReferenciaLimiteManual: next[key].uasgReferenciaLimiteManual,
+          };
+        }
+        return next;
+      });
+      loadBalances(data.items || []);
+      loadBrands(data.items || []);
+      setUnknownSpheres(data.esferaNaoConfirmada || 0);
+      setPageInfo({ pagina: data.pagina, totalPaginas: data.paginasNavegaveis });
+      setLastFilters(filters);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Erro inesperado na busca');
-      setItems([]);
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : 'Erro inesperado na busca');
+        setItems([]);
+      }
     } finally {
+      window.clearTimeout(slowTimer);
+      searchController.current = null;
+      setSlowSearch(false);
       setIsLoading(false);
     }
-  }, []);
+  }, [loadBalances, loadBrands]);
 
   const handleSelectionChange = useCallback((selected: Record<string, boolean>) => {
-    setSelectedItems(selected);
-  }, []);
+    setSelectedRecords(previous => {
+      const next = { ...previous };
+      for (const item of items) {
+        const key = itemSelectionKey(item);
+        if (selected[key]) next[key] = next[key] ? {
+          ...item,
+          quantidadeDesejadaAdesao: next[key].quantidadeDesejadaAdesao,
+          limiteManualAdesao: next[key].limiteManualAdesao,
+          justificativaLimiteManual: next[key].justificativaLimiteManual,
+          uasgReferenciaLimiteManual: next[key].uasgReferenciaLimiteManual,
+        } : item;
+        else delete next[key];
+      }
+      return next;
+    });
+  }, [items]);
+
+  const handleImportItems = useCallback((imported: ARPItem[]) => {
+    const incoming = new Map<string, ARPItem>();
+    let duplicates = 0;
+    for (const item of imported) {
+      const key = itemSelectionKey(item);
+      if (selectedRecords[key] || incoming.has(key)) duplicates++;
+      else incoming.set(key, item);
+    }
+    setSelectedRecords(previous => {
+      const next = { ...previous };
+      for (const [key, item] of incoming) if (!next[key]) next[key] = item;
+      return next;
+    });
+    return { added: incoming.size, duplicates };
+  }, [selectedRecords]);
 
   const handleClearSelection = () => {
-    setSelectedItems({});
+    if (window.confirm('Deseja limpar todos os itens selecionados?')) setSelectedRecords({});
   };
 
-  const selectedARPItems = items.filter(item => selectedItems[item.numeroControlePncpAta]);
+  const aplicarUasg = () => {
+    if (uasgRascunho === uasgOrgao) return;
+    try {
+      window.localStorage.setItem('pesquisa-atas-uasg-v1', uasgRascunho);
+      setUasgError('');
+    } catch (error) {
+      console.error('Não foi possível salvar a UASG:', error);
+      setUasgError('Não foi possível salvar a UASG neste navegador. Ela será usada somente enquanto esta página estiver aberta.');
+    }
+    if (searchController.current) {
+      searchController.current.abort();
+      setError('A pesquisa em andamento foi cancelada após a alteração da UASG. Faça a pesquisa novamente.');
+    }
+    balanceController.current?.abort();
+    const limparSaldo = (item: ARPItem): ARPItem => ({ ...item, saldoAdesao: undefined, limiteManualAdesao: undefined, justificativaLimiteManual: undefined, uasgReferenciaLimiteManual: undefined });
+    setItems(previous => previous.map(limparSaldo));
+    setSelectedRecords(previous => Object.fromEntries(Object.entries(previous).map(([key, item]) => [key, limparSaldo(item)])));
+    setDetailItem(previous => previous ? limparSaldo(previous) : null);
+    setBalanceStatus(previous => Object.fromEntries(Object.keys(previous).map(key => [key, 'error'])));
+    setUasgOrgao(uasgRascunho);
+  };
+
+  const encerrarSistema = async () => {
+    setShuttingDown(true);
+    setShutdownError('');
+    try {
+      const response = await fetch('/api/system/shutdown', { method: 'POST' });
+      if (!response.ok) throw new Error('Não foi possível encerrar o aplicativo. Use a janela do aplicativo para fechá-lo.');
+      setShutdownDone(true);
+    } catch (error) {
+      setShutdownError(error instanceof Error ? error.message : 'Não foi possível encerrar o aplicativo.');
+      setShuttingDown(false);
+    }
+  };
+
+  const filteredItems = useMemo(() => referenceDate ? filterResults(items, resultFilters, referenceDate) : [], [items, resultFilters, referenceDate]);
+  const selectedARPItems = Object.values(selectedRecords);
+  const visibleSelectedCount = filteredItems.filter(item => selectedItems[itemSelectionKey(item)]).length;
   const destinationSheetName: Record<SheetType, string> = {
     consumo: 'Atas - Mat. Consumo',
     permanente: 'Atas - Mat. Permanente',
     contratos: 'Atas - Contratos',
   };
 
-  const handleWriteToSpreadsheet = async () => {
+  const handleWriteToSpreadsheet = async (duplicateAction: 'check' | 'skip' | 'include' = 'check'): Promise<boolean> => {
     if (!connectedSpreadsheet) {
       setShowPicker(true);
-      return;
+      return false;
     }
 
     if (selectedARPItems.length === 0) {
       alert('Selecione pelo menos um item');
-      return;
+      return false;
     }
 
     try {
@@ -113,18 +386,39 @@ export default function BuscarPage() {
           sheetName: destinationSheetName[sheetType],
           provider: connectedSpreadsheet.provider,
           driveId: connectedSpreadsheet.driveId,
+          duplicateAction,
         }),
       });
 
       const result = await response.json();
+      if (response.status === 409 && Array.isArray(result.duplicates)) {
+        setDuplicates(result.duplicates);
+        return false;
+      }
       if (result.success) {
-        alert(`${result.updatedRows} linhas inseridas com sucesso!`);
-        setSelectedItems({});
+        alert(result.updatedRows === 0
+          ? 'Todos os itens já constam na planilha. Nenhuma linha foi inserida.'
+          : `${result.updatedRows} linha(s) inserida(s)${result.updatedRange ? `: ${result.updatedRange}` : ''}. Confira o resultado na planilha.`);
+        setDuplicates(null);
+        setSelectedRecords({});
+        return true;
       } else {
-        alert(`Erro: ${result.error}`);
+        throw new Error(result.error || 'Não foi possível inserir os itens.');
       }
     } catch (err: unknown) {
       alert(`Erro: ${err instanceof Error ? err.message : 'Erro inesperado'}`);
+      throw err;
+    }
+  };
+
+  const resolveDuplicates = async (action: 'skip' | 'include') => {
+    setResolvingDuplicates(true);
+    try {
+      await handleWriteToSpreadsheet(action);
+    } catch {
+      // A mensagem já foi exibida por handleWriteToSpreadsheet.
+    } finally {
+      setResolvingDuplicates(false);
     }
   };
 
@@ -147,7 +441,14 @@ export default function BuscarPage() {
 
   const handleCreateStandardSheet = async (provider: 'google' | 'microsoft' | 'download', title: string) => {
     if (provider === 'download') {
-      alert('Use "Baixar Excel dos Selecionados" para exportar localmente.');
+      try {
+        const { buildStandardWorkbook } = await import('@/lib/spreadsheet-template');
+        const { downloadExcel } = await import('@/lib/excelExport');
+        const buffer = await buildStandardWorkbook().xlsx.writeBuffer();
+        downloadExcel(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Controle-de-Atas.xlsx');
+      } catch (error) {
+        alert(`Não foi possível criar a planilha: ${error instanceof Error ? error.message : 'erro inesperado'}`);
+      }
       return;
     }
 
@@ -183,13 +484,6 @@ export default function BuscarPage() {
     }
   };
 
-  const promptCreateStandardSheet = () => {
-    const title = window.prompt('Nome da nova planilha padrão:', 'Controle de Atas - 2026');
-    if (title?.trim()) {
-      void handleCreateStandardSheet(activeProvider, title.trim());
-    }
-  };
-
   const openSpreadsheet = () => {
     if (!connectedSpreadsheet) return;
     const url = connectedSpreadsheet.provider === 'google'
@@ -198,7 +492,8 @@ export default function BuscarPage() {
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  if (status === 'loading') {
+  if (shutdownDone) return <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6"><div className="rounded-xl border bg-white p-8 text-center"><h1 className="text-xl font-semibold text-blue-800">Sistema encerrado</h1><p className="mt-3 text-sm text-slate-700">Você já pode fechar esta aba do navegador.</p></div></main>;
+  if (status === 'loading' || localMode === null || (status === 'unauthenticated' && !localMode)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-600 border-t-transparent"></div>
@@ -207,200 +502,249 @@ export default function BuscarPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b shadow-sm sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="flex items-center justify-between h-16">
+    <div className="min-h-screen bg-slate-50">
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
+        <div className="mx-auto max-w-7xl px-4">
+          <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
             <div className="flex items-center gap-3">
-              <button
-                onClick={() => setShowMobileMenu(!showMobileMenu)}
-                className="lg:hidden p-2 rounded-lg hover:bg-gray-100"
-              >
-                {showMobileMenu ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-              </button>
-              <div className="w-8 h-8 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-lg flex items-center justify-center">
-                <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-                </svg>
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-800">
+                <FileSpreadsheet className="h-5 w-5 text-white" />
               </div>
-              <h1 className="text-xl font-bold text-gray-900">Buscar Atas</h1>
+              <div>
+                <h1 className="text-lg font-bold text-slate-900">Pesquisa de Atas</h1>
+                <p className="text-xs text-slate-500">Compras públicas · Lei nº 14.133/2021</p>
+              </div>
             </div>
 
-            <div className="flex items-center gap-4">
-              {/* Botão Nova Planilha Padrão */}
-              {connectedSpreadsheet ? null : (
-                <button
-                  onClick={promptCreateStandardSheet}
-                  className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors text-sm font-medium"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
-                  <span>+ Nova Planilha Padrão</span>
-                </button>
-              )}
-              {/* Status da planilha conectada */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {connectedSpreadsheet && (
-                <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 rounded-lg border border-green-100">
-                  <FileSpreadsheet className="w-4 h-4 text-green-600" />
-                  <span className="text-sm font-medium text-green-800 truncate max-w-xs">
-                    {connectedSpreadsheet.name}
-                  </span>
-                  <button
-                    onClick={handleDisconnectSpreadsheet}
-                    className="p-1 hover:bg-green-100 rounded text-green-600"
-                    title="Desconectar planilha"
-                  >
-                    <X className="w-4 h-4" />
+                <div className="flex max-w-full items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5">
+                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-700" />
+                  <span className="max-w-40 truncate text-sm font-medium text-emerald-900">{connectedSpreadsheet.name}</span>
+                  <button type="button" onClick={openSpreadsheet} className="rounded p-1 text-emerald-800 hover:bg-emerald-100" title="Abrir planilha" aria-label="Abrir planilha">
+                    <ExternalLink className="h-4 w-4" />
+                  </button>
+                  <button type="button" onClick={handleDisconnectSpreadsheet} className="rounded p-1 text-emerald-800 hover:bg-emerald-100" title="Desconectar planilha" aria-label="Desconectar planilha">
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
               )}
-
-              {/* Botão selecionar planilha */}
-              <button
-                onClick={() => setShowPicker(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>{connectedSpreadsheet ? 'Trocar Planilha' : 'Conectar Planilha'}</span>
-              </button>
-
-              {/* Menu do usuário */}
-              <div className="flex items-center gap-3">
-                <div className="hidden sm:block text-sm text-gray-600">
-                  {session?.user?.email}
+              <details className="relative">
+                <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-blue-800 px-3 py-2 text-sm font-medium text-blue-800 hover:bg-blue-50">
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Planilhas
+                </summary>
+                <div className="absolute right-0 z-50 mt-2 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                  <button type="button" onClick={() => void handleCreateStandardSheet('download', 'Controle de Atas')} className="block w-full rounded px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">Baixar modelo vazio (.xlsx)</button>
+                  <button type="button" onClick={() => session ? setShowPicker(true) : router.push('/login')} className="block w-full rounded px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">{connectedSpreadsheet ? 'Trocar planilha online' : 'Conectar ou criar online'}</button>
                 </div>
-                <button
-                  onClick={() => signOut({ callbackUrl: '/login' })}
-                  className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-                  title="Sair"
-                >
-                  <LogOut className="w-5 h-5 text-gray-600" />
-                </button>
+              </details>
+              {localMode && <button type="button" onClick={() => setConfirmShutdown(true)} className="rounded-lg border border-rose-200 px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">Encerrar</button>}
+              <div className="flex items-center gap-2">
+                <div className="hidden text-sm text-slate-600 sm:block">{session?.user?.email}</div>
+                {session ? (
+                  <button onClick={() => signOut({ callbackUrl: localMode ? '/buscar' : '/login' })} className="rounded-lg p-2 hover:bg-slate-100" title="Sair" aria-label="Sair">
+                    <LogOut className="h-5 w-5 text-slate-600" />
+                  </button>
+                ) : <button onClick={() => router.push('/login')} className="text-sm text-blue-800">Entrar</button>}
               </div>
             </div>
           </div>
         </div>
-
-        {/* Mobile menu */}
-        {showMobileMenu && (
-          <div className="lg:hidden border-t py-4">
-            <div className="flex items-center gap-3 px-3 py-2 bg-blue-50 rounded-lg">
-              <FileSpreadsheet className="w-5 h-5 text-blue-600" />
-              <button
-                onClick={() => setShowPicker(true)}
-                className="flex-1 text-left text-blue-700 font-medium"
-              >
-                {connectedSpreadsheet ? 'Trocar Planilha' : 'Conectar Planilha'}
-              </button>
-            </div>
-          </div>
-        )}
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-6">
-        <SpreadsheetConnectionBar
-          connectedSpreadsheet={connectedSpreadsheet}
-          onConnect={() => setShowPicker(true)}
-          onDisconnect={handleDisconnectSpreadsheet}
-          onOpenSpreadsheet={openSpreadsheet}
-          provider={connectedSpreadsheet?.provider || (session?.provider === 'azure-ad' ? 'microsoft' : 'google')}
-        />
+        <HealthStatusBanner />
+        <nav aria-label="Etapas do trabalho" className="mb-4 grid gap-2 sm:grid-cols-3">
+          {[['#pesquisa', '1. Pesquisar Atas'], ['#resultados', '2. Validar Saldo e Fornecedor'], ['#exportar', '3. Exportar Planilha']].map(([href, label]) => <a key={href} href={href} className="rounded-lg border border-slate-200 bg-white p-3 text-sm font-medium text-blue-800 hover:bg-blue-50">{label}</a>)}
+        </nav>
+        <div className="mb-4 rounded-lg border border-slate-200 bg-white p-4">
+          <label className="text-sm font-medium text-slate-800" htmlFor="uasg-orgao">UASG do seu órgão (opcional)</label>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <input id="uasg-orgao" inputMode="numeric" maxLength={12} value={uasgRascunho} onChange={event => setUasgRascunho(event.target.value.replace(/\D/g, ''))} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <button type="button" onClick={aplicarUasg} disabled={uasgRascunho === uasgOrgao} className="rounded-md border border-blue-800 px-3 py-2 text-sm text-blue-800 disabled:opacity-50">Aplicar UASG</button>
+          </div>
+          <p className="mt-2 text-sm text-slate-600">Ao alterar a UASG, revalide os saldos dos itens selecionados.</p>
+          {uasgError && <p role="alert" className="mt-2 text-sm text-rose-700">{uasgError}</p>}
+        </div>
+        <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          Versão em desenvolvimento: não grave em planilhas reais. A integração ainda não foi validada com contas reais e não protege contra alterações simultâneas. Saldo e regularidade não são confirmados automaticamente.
+        </div>
+        <p role="status" className={`mb-3 text-xs ${selectionStorageStatus === 'error' ? 'text-red-700' : 'text-gray-600'}`}>
+          {selectionStorageStatus === 'saved' ? 'Seleção salva automaticamente neste navegador.' : selectionStorageStatus === 'loading' ? 'Restaurando seleção...' : 'Não foi possível salvar ou restaurar a seleção neste navegador. Não feche a página antes de exportar.'}
+        </p>
         {/* Alert de erro */}
         {error && (
           <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm flex items-center gap-2">
             <svg className="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd"/>
+                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 001.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd"/>
             </svg>
             {error}
           </div>
         )}
 
         {/* Busca */}
-        <div className="mb-4 flex items-center gap-2">
-          <label className="text-sm font-medium text-gray-700">Visualização:</label>
-          <button
-            onClick={() => setViewMode('agrupado')}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${viewMode === 'agrupado' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300'}`}
-          >
-            Agrupado por Ata
-          </button>
-          <button
-            onClick={() => setViewMode('lista')}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${viewMode === 'lista' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300'}`}
-          >
-            Lista Corrida
-          </button>
-          <button
-            onClick={handleClearSelection}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium border border-red-200 text-red-700 hover:bg-red-50 transition-colors"
-            title="Limpar seleção de itens"
-          >
-            Limpar Seleção
-          </button>
-        </div>
-
-        <SearchForm onSearch={handleSearch} isLoading={isLoading} />
+        <div id="pesquisa" className="scroll-mt-24">{referenceDate ? <SearchForm onSearch={handleSearch} isLoading={isLoading} referenceDate={referenceDate} /> : (
+          <div className="rounded-lg border bg-white p-4 text-sm">
+            {dateError ? <><p role="alert" className="text-red-700">{dateError}</p><button type="button" onClick={() => void loadReferenceDate()} className="mt-3 rounded border px-3 py-2">Tentar novamente</button></> : 'Confirmando a data atual no Portal de Compras...'}
+          </div>
+        )}</div>
+        {unknownSpheres > 0 && !isLoading && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Não foi possível confirmar a esfera de {unknownSpheres} item(ns) desta página; eles foram omitidos. A pesquisa pode estar incompleta.</p>}
 
         {/* Resultados */}
-        {items.length > 0 && (
+        <div id="resultados" className="scroll-mt-24">{items.length > 0 && (
           <div className="mt-6">
+            <FilterPills filters={resultFilters} onChange={setResultFilters} />
+            <p role="status" className="mb-3 text-sm text-gray-600">
+              {Object.values(brandStatus).filter(status => status === 'loading').length > 0
+                ? `Consultando marcas: ${Object.values(brandStatus).filter(status => status !== 'loading').length} de ${items.length} itens. O filtro por marca pode ocultar itens enquanto a consulta não termina.`
+                : 'Consulta de marcas concluída.'}
+              {' '}Marca informada na compra correspondente; confirme na ata.{' '}
+              {Object.values(brandStatus).filter(status => status === 'none' || status === 'ambiguous' || status === 'error').length > 0 && `${Object.values(brandStatus).filter(status => status === 'none' || status === 'ambiguous' || status === 'error').length} item(ns) sem marca confirmada; abra os detalhes para consultar novamente.`}
+            </p>
+            {viewMode === 'agrupado' && <p className="mb-3 text-xs text-gray-600">Na visão por ata, os itens ficam agrupados. Use Lista para ver a ordenação completa da página.</p>}
+            <p role="status" className="mb-3 text-sm text-gray-600">
+              {Object.values(balanceStatus).filter(status => status === 'loading').length > 0
+                ? `Consultando adesões automaticamente: ${Object.values(balanceStatus).filter(status => status !== 'loading').length} de ${items.length} itens.`
+                : 'Consulta automática de adesões concluída.'}
+              {' '}{Object.values(balanceStatus).filter(status => status === 'error').length > 0 && `${Object.values(balanceStatus).filter(status => status === 'error').length} item(ns) sem saldo confirmado; abra os detalhes para tentar novamente.`}
+            </p>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+              {viewMode === 'agrupado' && <label className="flex items-center gap-2">
+                <input type="checkbox" checked={filteredItems.length > 0 && visibleSelectedCount === filteredItems.length}
+                  onChange={event => {
+                    const next = { ...selectedItems };
+                    filteredItems.forEach(item => { next[itemSelectionKey(item)] = event.target.checked; });
+                    handleSelectionChange(next);
+                  }} />
+                Selecionar todos os {filteredItems.length} itens exibidos
+              </label>}
+              <div className={`flex gap-2 ${viewMode === 'lista' ? 'ml-auto' : ''}`}>
+                <button type="button" aria-pressed={viewMode === 'agrupado'} onClick={() => setViewMode('agrupado')} className="rounded border px-3 py-1 aria-pressed:bg-blue-100">Por ata</button>
+                <button type="button" aria-pressed={viewMode === 'lista'} onClick={() => setViewMode('lista')} className="rounded border px-3 py-1 aria-pressed:bg-blue-100">Lista</button>
+              </div>
+            </div>
+            {selectedARPItems.length > visibleSelectedCount && (
+              <p className="mb-3 text-sm text-amber-800">{selectedARPItems.length - visibleSelectedCount} item(ns) selecionado(s) estão ocultos pelos filtros e também serão incluídos.</p>
+            )}
             {viewMode === 'agrupado' ? (
               <AtaGroupedResults
-                items={items}
+                items={filteredItems}
                 selectedItems={selectedItems}
                 onSelectionChange={handleSelectionChange}
-                onOpenDetails={setDetailItem}
+                onOpenDetails={item => setDetailItem(selectedRecords[itemSelectionKey(item)] || item)}
+                balanceStatus={balanceStatus}
+                brandStatus={brandStatus}
+                referenceDate={referenceDate!}
               />
             ) : (
               <ResultsTable
-                items={items}
+                key={resultFilters.sort}
+                items={filteredItems}
+                selectedItems={selectedItems}
                 onSelectionChange={handleSelectionChange}
                 sheetType={sheetType}
-                onOpenDetails={setDetailItem}
+                onOpenDetails={item => setDetailItem(selectedRecords[itemSelectionKey(item)] || item)}
+                balanceStatus={balanceStatus}
+                brandStatus={brandStatus}
+                referenceDate={referenceDate!}
               />
             )}
-            <ExportButtons
-              selectedItems={selectedARPItems}
-              sheetType={sheetType}
-              onWriteToSpreadsheet={handleWriteToSpreadsheet}
-              connectedSpreadsheet={connectedSpreadsheet}
-              isConnected={!!connectedSpreadsheet}
-              onSheetTypeChange={setSheetType}
-              onClearSelection={handleClearSelection}
-              onCreateStandardSheet={handleCreateStandardSheet}
-              defaultProvider={activeProvider}
-            />
+          </div>
+        )}</div>
+        <div id="exportar" className="scroll-mt-24">
+          {selectedARPItems.length > 0 && <div className="mt-4"><details className="rounded-lg border bg-white p-3 text-sm"><summary className="cursor-pointer">Itens selecionados ({selectedARPItems.length})</summary><ul className="mt-2 max-h-48 space-y-2 overflow-auto">{selectedARPItems.map(item => <li key={itemSelectionKey(item)} className="flex flex-wrap items-center justify-between gap-3"><span>{item.descricaoItem || 'Item sem descrição'} · Ata {item.numeroAta || 'não informada'} · Item {item.numeroItem || 'não informado'}</span><div className="flex gap-3"><button type="button" className="text-blue-800 underline" onClick={() => setDetailItem(item)}>Ver detalhes</button><button type="button" className="text-red-700 underline" onClick={() => setSelectedRecords(previous => { const next = { ...previous }; delete next[itemSelectionKey(item)]; return next; })}>Remover</button></div></li>)}</ul></details></div>}
+          <ExportButtons selectedItems={selectedARPItems} sheetType={sheetType} onWriteToSpreadsheet={handleWriteToSpreadsheet} connectedSpreadsheet={connectedSpreadsheet} isConnected={!!connectedSpreadsheet} onSheetTypeChange={setSheetType} onClearSelection={handleClearSelection} onImportItems={handleImportItems} />
+        </div>
+
+        {lastFilters && !isLoading && !error && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-700">
+            <p>Página {pageInfo.pagina} de {Math.max(pageInfo.totalPaginas, 1)}. Ordenação, palavra-chave, validade e esfera são aplicadas apenas aos itens desta página.</p>
+            <div className="flex gap-2">
+              <button type="button" className="rounded border px-3 py-1 disabled:opacity-40" disabled={pageInfo.pagina <= 1} onClick={() => handleSearch({ ...lastFilters, pagina: pageInfo.pagina - 1 })}>Anterior</button>
+              <button type="button" className="rounded border px-3 py-1 disabled:opacity-40" disabled={pageInfo.pagina >= pageInfo.totalPaginas} onClick={() => handleSearch({ ...lastFilters, pagina: pageInfo.pagina + 1 })}>Próxima</button>
+            </div>
           </div>
         )}
 
-        {items.length === 0 && !isLoading && !error && (
+        {lastFilters && filteredItems.length === 0 && !isLoading && !error && (
           <div className="mt-12 text-center py-12">
             <svg className="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <h3 className="text-lg font-medium text-gray-900 mb-1">Nenhum resultado</h3>
-            <p className="text-gray-500">Ajuste os filtros e tente novamente</p>
+            <h3 className="text-lg font-medium text-gray-900 mb-1">Nenhum item nesta página atende aos filtros</h3>
+            <p className="text-gray-500">{pageInfo.pagina < pageInfo.totalPaginas ? 'O Portal tem outras páginas que ainda não foram verificadas. Clique em Próxima ou aumente os itens por página e pesquise novamente.' : 'Ajuste os filtros e pesquise novamente; atas mais antigas podem exigir ampliar o início da vigência em Mais filtros.'}</p>
           </div>
         )}
 
         {/* Loading state */}
         {isLoading && (
           <div className="mt-8 space-y-3 rounded-xl border bg-white p-4" aria-live="polite">
-            <p className="text-sm font-medium text-gray-700">Consultando o Portal de Compras do Governo...</p>
+            <p role="status" className="text-sm font-medium text-gray-700">{slowSearch ? 'O Portal de Compras está demorando a responder. A consulta continua; aguarde ou cancele quando desejar.' : 'Consultando o Portal de Compras do Governo...'}</p>
+            <button type="button" onClick={() => searchController.current?.abort()} className="rounded border px-3 py-2 text-sm">Cancelar pesquisa</button>
             {[1, 2, 3, 4].map(row => <div key={row} className="h-12 animate-pulse rounded-lg bg-gray-100" />)}
           </div>
         )}
       </main>
 
       {/* Modal do seletor de planilha */}
+      {confirmShutdown && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="encerrar-titulo">
+        <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+          <h2 id="encerrar-titulo" className="text-lg font-semibold">Encerrar Sistema</h2>
+          <p className="mt-2 text-sm text-slate-700">A seleção salva neste navegador continuará disponível. Deseja encerrar o aplicativo?</p>
+          {shutdownError && <p role="alert" className="mt-2 text-sm text-rose-700">{shutdownError}</p>}
+          <div className="mt-4 flex gap-2"><button type="button" disabled={shuttingDown} onClick={() => void encerrarSistema()} className="rounded bg-blue-800 px-3 py-2 text-sm text-white disabled:opacity-50">{shuttingDown ? 'Encerrando...' : 'Sim, encerrar'}</button><button type="button" disabled={shuttingDown} onClick={() => setConfirmShutdown(false)} className="rounded border px-3 py-2 text-sm">Continuar usando</button></div>
+        </div>
+      </div>}
+      {duplicates && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="duplicados-titulo" onKeyDown={event => {
+          if (event.key === 'Escape' && !resolvingDuplicates) setDuplicates(null);
+        }}>
+          <div className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-6 shadow-xl">
+            <h2 id="duplicados-titulo" className="text-lg font-semibold">Possíveis itens repetidos</h2>
+            <p className="mt-2 text-sm text-gray-700">Encontramos o mesmo número de ata e item. Confira: atas de órgãos diferentes podem ter números iguais.</p>
+            <ul className="my-4 max-h-48 overflow-auto rounded bg-gray-50 p-3 text-sm">
+              {duplicates.map(duplicate => <li key={duplicate.index}>Ata {duplicate.numeroAta} — item {duplicate.numeroItem}</li>)}
+            </ul>
+            <p className="mb-4 text-xs text-gray-600">A verificação não impede alterações simultâneas por outras pessoas. Evite gravar ao mesmo tempo.</p>
+            <div className="flex flex-wrap gap-2">
+              <button disabled={resolvingDuplicates} onClick={() => void resolveDuplicates('skip')} className="rounded bg-blue-700 px-3 py-2 text-sm text-white disabled:opacity-50">Ignorar repetidos e inserir novos</button>
+              <button disabled={resolvingDuplicates} onClick={() => void resolveDuplicates('include')} className="rounded border px-3 py-2 text-sm disabled:opacity-50">Inserir mesmo assim</button>
+              <button disabled={resolvingDuplicates} onClick={() => setDuplicates(null)} className="rounded px-3 py-2 text-sm">Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
       {showPicker && (
         <SpreadsheetPicker
           onSelect={handleSpreadsheetSelected}
           onClose={() => setShowPicker(false)}
           provider={session?.provider === 'azure-ad' ? 'azure-ad' : 'google'}
+          onCreateStandardSheet={handleCreateStandardSheet}
         />
       )}
-      <ItemDetailsDrawer item={detailItem} onClose={() => setDetailItem(null)} />
+      <ItemDetailDrawer
+        item={detailItem}
+        onClose={() => setDetailItem(null)}
+        uasgProprioOrgao={uasgOrgao}
+        brandStatus={detailItem ? brandStatus[itemSelectionKey(detailItem)] : undefined}
+        brandError={detailItem ? brandErrors[itemSelectionKey(detailItem)] : undefined}
+        onRetryBrand={() => {
+          if (!detailItem) return;
+          if (!brandController.current || brandController.current.signal.aborted) brandController.current = new AbortController();
+          void consultBrand(detailItem, brandController.current.signal);
+        }}
+        onUpdate={(updated) => {
+          if (!detailItem) return;
+          setItems(previous => previous.map(current => itemSelectionKey(current) === itemSelectionKey(detailItem) ? { ...current, ...updated } : current));
+          setSelectedRecords(previous => { const key = itemSelectionKey(detailItem); return previous[key] ? { ...previous, [key]: { ...previous[key], ...updated } } : previous; });
+          setDetailItem(previous => previous && itemSelectionKey(previous) === itemSelectionKey(detailItem) ? { ...previous, ...updated } : previous);
+          if ('saldoAdesao' in updated) {
+            const key = itemSelectionKey(detailItem);
+            setBalanceStatus(previous => ({ ...previous, [key]: updated.saldoAdesao ? 'done' : 'error' }));
+          }
+        }}
+      />
     </div>
   );
 }

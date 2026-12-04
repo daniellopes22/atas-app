@@ -93,6 +93,10 @@ export interface ARPItem {
   dataVigenciaInicial: string;
   /** Data final de vigência da Ata (ISO 8601) */
   dataVigenciaFinal: string;
+  codigoOrgao?: number;
+  nomeOrgao?: string;
+  statusAta?: string;
+  ataExcluido?: boolean;
   
   // ========================================================
   // Campos calculados/mapeados para compatibilidade
@@ -103,12 +107,12 @@ export interface ARPItem {
   numeroItemAta: number;
   /** Código PDM como string */
   codigoPdmStr: string;
-  /** Código CATMAT (não disponível na API, usa PDM como fallback) */
+  /** Código do item retornado pela API. */
   codigoCatmat: string;
-  /** Marca/Modelo composto: `tipoItem + " " + nomePdm` */
+  /** Marca/modelo, quando informado pela fonte. */
   marcaModelo: string;
-  /** Valor unitário estimado (não disponível na API, usa valorUnitario) */
-  valorUnitarioEstimado: number;
+  /** Valor unitário estimado, quando disponível. */
+  valorUnitarioEstimado: number | null;
   /** Valor unitário da Ata (alias para valorUnitario) */
   valorUnitarioAta: number;
   /** Quantidade da Ata (alias para quantidadeHomologadaItem) */
@@ -118,7 +122,7 @@ export interface ARPItem {
   /** Nome do órgão (alias para nomeUnidadeGerenciadora) */
   orgaoNome: string;
   /** Esfera de governo: Federal (F), Estadual (E), Municipal (M). Não disponível na API, default 'F' */
-  esfera: 'F' | 'E' | 'M';
+  esfera?: 'F' | 'E' | 'M';
   
   // ========================================================
   // Campos calculados (preenchidos via enrichers)
@@ -133,6 +137,12 @@ export interface ARPItem {
   contatoFornecedor?: FornecedorContato;
   /** Saldo de adesão/carona calculado conforme Lei 14.133/2021 */
   saldoAdesao?: SaldoAdesao;
+  /** Quantidade que o órgão pretende solicitar; mantida separada do saldo disponível. */
+  quantidadeDesejadaAdesao?: number;
+  /** Limite informado a partir de extrato atualizado, usado apenas para comparação. */
+  limiteManualAdesao?: number;
+  justificativaLimiteManual?: string;
+  uasgReferenciaLimiteManual?: string;
 }
 
 /**
@@ -151,6 +161,8 @@ export interface FornecedorContato {
   email?: string;
   /** Telefone do fornecedor (se disponível na BrasilAPI) */
   telefone?: string;
+  porteEmpresaNome?: string;
+  naturezaJuridica?: string;
 }
 
 /**
@@ -176,7 +188,7 @@ export interface SaldoAdesao {
   quantidadeHomologada: number;
   /** Limite de 50% por órgão carona (Art. 86, § 4º) - arredondado para baixo */
   limiteOrgaoCarona: number;
-  /** Quantidade já autorizada para adesão (atualmente 0 - stub) */
+  /** Quantidade já aceita/autorizada em adesões registradas */
   quantidadeAutorizada: number;
   /** Saldo global restante = (quantidadeAta * 2) - autorizados (Art. 86, § 5º) */
   saldoGlobalRestante: number;
@@ -184,6 +196,37 @@ export interface SaldoAdesao {
   saldoDisponivelOrgao: number;
   /** Indicador visual: 'disponivel' (verde), 'reduzido' (amarelo ≤20%), 'esgotado' (vermelho = 0), 'vencido' (vermelho se data final < hoje) */
   indicador: 'disponivel' | 'reduzido' | 'esgotado' | 'vencido';
+  fonte?: 'oficial' | 'estimativa';
+  statusValidacao?: 'validado_sem_adesoes' | 'validado_oficial' | 'fallback_teto_legal';
+  tetoGlobal?: number;
+  tetoIndividualOrgao?: number;
+  totalQuantidadeAceita?: number;
+  aceitaProprioOrgao?: number;
+  saldoIndividualRestante?: number;
+  totalQuantidadeSolicitadaPendente?: number;
+  totalQuantidadeSolicitadaGeral?: number;
+  quantidadeSolicitadaCompleta?: boolean;
+  quantidadeAceitaCompleta?: boolean;
+  situacaoCompleta?: boolean;
+  disponivelParaOrgao?: number;
+  disponivelConsiderandoPendentes?: number;
+  saldoGlobalInformadoPortal?: number;
+  limiteQueRestringe?: 'global' | 'individual' | 'portal';
+  uasgProprioOrgao?: string;
+  limiteAdesaoInformado?: number;
+  quantidadeRegistradaUnidade?: number;
+  saldoRemanejamentoEmpenho?: number;
+  adesoes?: Array<{
+    unidadeNaoParticipante?: string | null;
+    uasgNaoParticipante?: string | null;
+    situacao?: string;
+    dataAprovacaoAnalise?: string | null;
+    quantidadeSolicitada?: number;
+    quantidadeSolicitadaInformada?: boolean;
+    quantidadeAceita?: number;
+    quantidadeAceitaInformada?: boolean;
+    quantidadeAprovadaAdesao?: number;
+  }>;
 }
 
 /**
@@ -198,23 +241,30 @@ export interface SearchFilters {
   codigoPdm?: string;
   /** Código CATMAT para busca exata (não disponível na API, mapeado de PDM) */
   codigoCatmat?: string;
+  codigoUnidadeGerenciadoraFiltro?: string;
   /** Palavra-chave para busca textual na descrição/marca (aplicado localmente) */
   palavraChave?: string;
+  uf?: string;
   /** Esfera de governo: Federal (F), Estadual (E), Municipal (M), Todas (T) */
-  esfera: 'F' | 'E' | 'M' | 'T';
+  esfera: Array<'F' | 'E' | 'M'>;
   /** Data inicial mínima de vigência (YYYY-MM-DD) */
   dataVigenciaInicialMin?: string;
   /** Data inicial máxima de vigência (YYYY-MM-DD) */
   dataVigenciaInicialMax?: string;
+  /** Intervalo de término da vigência, aplicado aos itens da página recebida. */
+  dataVigenciaFinalMin?: string;
+  dataVigenciaFinalMax?: string;
   /** Se true, filtra apenas atas com dataVigenciaFinal >= hoje (aplicado localmente) */
   apenasVigentesHoje: boolean;
+  pagina?: number;
+  tamanhoPagina?: number;
 }
 
 /**
  * Mapa de seleção de itens para exportação/escrita em planilha.
  * 
  * @interface SelectedItems
- * @description Chave = `numeroControlePncpAta` do item, Valor = boolean (selecionado).
+ * @description Chave composta da ata, compra, item e fornecedor; valor indica seleção.
  * Mantido no estado do componente pai (`BuscarPage`) para persistir seleção entre buscas e trocas de visualização.
  */
 export interface SelectedItems {
@@ -240,15 +290,15 @@ export interface SheetRowConsumo {
   /** Col C - Marca/Modelo (sanitizada) */
   marcaModelo: string;
   /** Col D - Quantidade para adesão = floor(quantidadeAta / 2) */
-  quant: number;
+  quant: number | string;
   /** Col E - Valor unitário estimado (não disponível na API, usa valor da Ata) */
-  valorUnitEstimado: number;
+  valorUnitEstimado: number | '';
   /** Col F - Valor unitário da Ata */
   valorUnitAta: number;
   /** Col G - Valor total = F * D (fórmula na planilha padrão) */
-  valorTotalAta: number;
+  valorTotalAta: number | string;
   /** Col H - Diferença % = (F-E)/E (fórmula na planilha padrão) */
-  diferenca: number;
+  diferenca: number | string;
   /** Col I - UASG + Nome do órgão (sanitizada) */
   uasg: string;
   /** Col J - Número do Pregão/Compra (sanitizada) */
@@ -256,17 +306,17 @@ export interface SheetRowConsumo {
   /** Col K - Número da Ata (sanitizada) */
   numAta: string;
   /** Col L - Número do item na Ata */
-  item: number;
+  item: number | '';
   /** Col M - Data final de vigência (YYYY-MM-DD) */
   validadeAta: string;
   /** Col N - Quantidade homologada na Ata */
   quantAta: number;
   /** Col O - Quantidade disponível para adesão = N/2 (fórmula na planilha padrão) */
-  quantDispAdesao: number;
-  /** Col P - Quantidade já autorizada (atualmente 0 - stub) */
-  autorizados: number;
-  /** Col Q - Saldo para adesão calculado (fórmula na planilha padrão) */
-  saldoAdesao: number;
+  quantDispAdesao: number | string;
+  /** Col P - Quantidade já autorizada, vazia quando desconhecida */
+  autorizados: number | '';
+  /** Col Q - Saldo para adesão, vazio quando desconhecido */
+  saldoAdesao: number | string;
   /** Col R - Contato do fornecedor formatado (sanitizada) */
   contato: string;
   /** Col S - Link da Ata no PNCP */
@@ -302,11 +352,11 @@ export interface SheetRowPermanente {
   /** Col D - Quantidade homologada na Ata */
   quantAta: number;
   /** Col E - Disponíveis p/ adesão = ROUNDDOWN(D/2,0) (fórmula na planilha padrão) */
-  dispAdesao: number;
+  dispAdesao: number | string;
   /** Col F - Valor unitário da Ata */
   valorUnitario: number;
   /** Col G - Valor total máx. adesão = E * F (fórmula na planilha padrão) */
-  valorTotal: number;
+  valorTotal: number | string;
   /** Col H - UASG + Órgão (sanitizada) */
   uasg: string;
   /** Col I - Pregão (sanitizada) */
@@ -358,11 +408,11 @@ export interface SheetRowContrato {
   /** Col B - Marca/Modelo (sanitizada) */
   marcaModelo: string;
   /** Col C - Quantidade para adesão = floor(quantidadeAta / 2) */
-  quant: number;
+  quant: number | string;
   /** Col D - Valor unitário */
   valorUnitario: number;
   /** Col E - Valor total = C * D */
-  valorTotal: number;
+  valorTotal: number | string;
   /** Col F - UASG (sanitizada) */
   uasg: string;
   /** Col G - Pregão (sanitizada) */
@@ -376,11 +426,11 @@ export interface SheetRowContrato {
   /** Col K - Quantidade homologada na Ata */
   quantAta: number;
   /** Col L - Quantidade disponível p/ adesão */
-  quantDispAdesao: number;
+  quantDispAdesao: number | string;
   /** Col M - Autorizados (0) */
-  autorizados: number;
+  autorizados: number | '';
   /** Col N - Saldo p/ adesão */
-  saldoAdesao: number;
+  saldoAdesao: number | string;
   /** Col O - Processo SEI (vazio) */
   processoSei: string;
   /** Col P - Contato formatado (sanitizada) */
@@ -472,7 +522,7 @@ export interface UserSession {
  *              'conferido' - servidor marcou manualmente como verificado no portal
  *              'erro' - falha na consulta automática (API indisponível)
  */
-export type VerificacaoEstado = 'carregando' | 'sem_restricoes' | 'impedimento' | 'conferido' | 'erro';
+export type VerificacaoEstado = 'nao_verificado' | 'carregando' | 'sem_restricoes' | 'impedimento' | 'conferido' | 'erro';
 
 /**
  * Resultado da verificação de regularidade em um portal específico.
@@ -522,7 +572,7 @@ export interface ResumoRegularidade {
  * @interface PortalCertidao
  */
 export interface PortalCertidao {
-  id: 'tcu' | 'receita' | 'fgts' | 'cndt';
+  id: 'sicaf' | 'tcu' | 'receita' | 'fgts' | 'cndt';
   nome: string;
   url: string;
   suportaAutoFillUrl: boolean;

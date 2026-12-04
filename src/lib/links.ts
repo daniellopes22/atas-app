@@ -1,6 +1,6 @@
 /**
- * @fileoverview Utilitários de links PNCP/Comprasnet, enriquecimento cadastral via BrasilAPI
- * e motor de cálculo de saldo de adesão ("carona") conforme Lei 14.133/2021.
+ * @fileoverview Utilitários de links PNCP/Comprasnet e cálculo de saldo de adesão
+ * conforme Lei 14.133/2021.
  * Inclui re-exports do módulo de certidões para links de portais e cópia segura de CNPJ.
  *
  * @module lib/links
@@ -93,6 +93,8 @@ export function convertToPncpEditalLink(numeroControlePncpAta: string): string {
  * // UASG 153178 + "05" + Pregão 900142025 => compra=15317805900142025
  */
 export function convertToPropostaItemLink(item: ARPItem): string {
+  if (!/^\d{1,6}$/.test(item.codigoUnidadeGerenciadora || item.uasg || '') ||
+      !/^\d+$/.test(item.numeroCompra || '') || !/^\d+$/.test(item.numeroItem || '')) return '';
   const uasg = (item.codigoUnidadeGerenciadora || item.uasg || '').padStart(6, '0');
   const pregao = (item.numeroCompra || '').replace(/\D/g, '').padStart(9, '0');
   const numeroItem = item.numeroItem || String(item.numeroItemAta || '');
@@ -111,45 +113,13 @@ export function convertToPropostaItemLink(item: ARPItem): string {
 export function enrichWithPncpLinks(item: ARPItem): ARPItem {
   return {
     ...item,
-    linkAtaPncp: convertToPncpAtaLink(item.numeroControlePncpAta),
-    linkEditalPncp: convertToPncpEditalLink(item.numeroControlePncpAta),
+    linkAtaPncp: safeHttpsUrl(item.linkAtaPncp || '') || convertToPncpAtaLink(item.numeroControlePncpAta),
+    linkEditalPncp: safeHttpsUrl(item.linkEditalPncp || '') || convertToPncpEditalLink(item.numeroControlePncpAta),
     linkPropostaItem: convertToPropostaItemLink(item),
   };
 }
 
 /**
- * Consulta dados cadastrais públicos do fornecedor via BrasilAPI pelo CNPJ/NI.
- *
- * @description Falhas de rede, timeouts (15s) ou CNPJs inválidos não interrompem o fluxo principal;
- * retornam `null` para degradação graciosa na UI e na exportação.
- *
- * @param {string} niFornecedor - CNPJ com ou sem máscara (14 dígitos numéricos esperados)
- * @returns {Promise<FornecedorContato | null>} Dados de contato ou `null` quando indisponível
- */
-export async function fetchFornecedorContato(niFornecedor: string): Promise<FornecedorContato | null> {
-  try {
-    const cnpjLimpo = niFornecedor.replace(/\D/g, '');
-    if (cnpjLimpo.length !== 14) return null;
-
-    const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpjLimpo}`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) return null;
-
-    const data = await response.json();
-
-    return {
-      cnpj: data.cnpj,
-      razaoSocial: data.razao_social || data.nome_fantasia || '',
-      email: data.email || '',
-      telefone: data.telefone || data.ddd_telefone || '',
-    };
-  } catch (error) {
-    console.error('Erro ao buscar fornecedor:', error);
-    return null;
-  }
-}
-
 /**
  * Formata os dados do fornecedor no bloco multilinha exigido pela planilha institucional.
  *
@@ -180,7 +150,7 @@ export function calcularSaldoAdesao(
   quantidadeAutorizada: number = 0
 ): SaldoAdesao {
   const limiteOrgaoCarona = Math.floor(quantidadeAta / 2);
-  const saldoGlobalRestante = (quantidadeAta * 2) - quantidadeAutorizada;
+  const saldoGlobalRestante = Math.max(0, (quantidadeAta * 2) - quantidadeAutorizada);
   const saldoDisponivelOrgao = Math.min(limiteOrgaoCarona, saldoGlobalRestante);
 
   let indicador: SaldoAdesao['indicador'] = 'disponivel';
@@ -197,6 +167,21 @@ export function calcularSaldoAdesao(
     saldoGlobalRestante,
     saldoDisponivelOrgao,
     indicador,
+    fonte: 'estimativa',
+    statusValidacao: 'fallback_teto_legal',
+    tetoGlobal: quantidadeAta * 2,
+    tetoIndividualOrgao: limiteOrgaoCarona,
+    totalQuantidadeAceita: quantidadeAutorizada,
+    aceitaProprioOrgao: 0,
+    saldoIndividualRestante: limiteOrgaoCarona,
+    totalQuantidadeSolicitadaPendente: 0,
+    totalQuantidadeSolicitadaGeral: 0,
+    quantidadeSolicitadaCompleta: false,
+    quantidadeAceitaCompleta: false,
+    situacaoCompleta: false,
+    disponivelParaOrgao: saldoDisponivelOrgao,
+    disponivelConsiderandoPendentes: saldoDisponivelOrgao,
+    limiteQueRestringe: saldoGlobalRestante <= limiteOrgaoCarona ? 'global' : 'individual',
   };
 }
 

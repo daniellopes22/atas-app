@@ -9,10 +9,10 @@ import { ARPItem, SheetType, ConnectedSpreadsheet } from '@/types';
 import { getSheetMapper, rowsToSheetValues } from './sheetMapping';
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
-const FETCH_OPTIONS = { signal: AbortSignal.timeout(15_000) };
+const fetchOptions = () => ({ signal: AbortSignal.timeout(15_000) });
 
 /**
- * Lista até 50 planilhas Excel armazenadas na raiz do OneDrive do usuário.
+ * Lista planilhas Excel entre os 100 itens mais recentes da raiz do OneDrive.
  *
  * @param {string} accessToken - Access token OAuth 2.0 Microsoft Graph (`Files.ReadWrite`)
  * @returns {Promise<ConnectedSpreadsheet[]>} Lista de arquivos compatíveis ou array vazio em falha
@@ -21,16 +21,16 @@ export async function listUserSpreadsheets(accessToken: string): Promise<Connect
   
   try {
     const response = await fetch(
-      `${GRAPH_BASE}/me/drive/root/children?$filter=endswith(name,'.xlsx') or endswith(name,'.xls') or endswith(name,'.xlsm')&$orderby=lastModifiedDateTime desc&$top=50`,
-      { ...FETCH_OPTIONS, headers: { 'Authorization': `Bearer ${accessToken}` } }
+      `${GRAPH_BASE}/me/drive/root/children?$orderby=lastModifiedDateTime desc&$top=100`,
+      { ...fetchOptions(), headers: { 'Authorization': `Bearer ${accessToken}` } }
     );
     
-    if (!response.ok) return [];
+    if (!response.ok) throw new Error(`Não foi possível listar os arquivos (HTTP ${response.status}).`);
     
     const data = (await response.json()) as {
-      value: Array<{ id: string; name: string; parentReference?: { driveId?: string } }>;
+      value: Array<{ id: string; name: string; file?: object; parentReference?: { driveId?: string } }>;
     };
-    return data.value.map((item) => ({
+    return data.value.filter(item => item.file && /\.xlsx$/i.test(item.name)).map((item) => ({
       id: item.id,
       name: item.name,
       provider: 'microsoft',
@@ -39,7 +39,7 @@ export async function listUserSpreadsheets(accessToken: string): Promise<Connect
     }));
   } catch (error) {
     console.error('Erro ao listar arquivos Excel:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -59,17 +59,35 @@ export async function getSpreadsheetSheets(accessToken: string, fileId: string, 
       : `${GRAPH_BASE}/me/drive/items/${fileId}/workbook/worksheets`;
     
     const response = await fetch(base, {
-      ...FETCH_OPTIONS, headers: { 'Authorization': `Bearer ${accessToken}` },
+      ...fetchOptions(), headers: { 'Authorization': `Bearer ${accessToken}` },
     });
     
-    if (!response.ok) return [];
+    if (!response.ok) throw new Error(`Não foi possível listar as abas (HTTP ${response.status}).`);
     
     const data = (await response.json()) as { value: Array<{ name: string }> };
     return data.value.map((s) => s.name);
   } catch (error) {
     console.error('Erro ao listar abas:', error);
-    return [];
+    throw error;
   }
+
+}
+
+export async function getExistingRows(accessToken: string, fileId: string, sheetName: string, driveId?: string): Promise<unknown[][]> {
+  const base = driveId
+    ? `${GRAPH_BASE}/drives/${driveId}/items/${fileId}/workbook/worksheets('${sheetName}')`
+    : `${GRAPH_BASE}/me/drive/items/${fileId}/workbook/worksheets('${sheetName}')`;
+  const response = await fetch(`${base}/usedRange(valuesOnly=true)?$select=rowIndex,columnIndex,values`, {
+    ...fetchOptions(), headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) throw new Error(`Não foi possível verificar os itens existentes (HTTP ${response.status}).`);
+  const data = await response.json() as { rowIndex: number; columnIndex: number; values: unknown[][] };
+  if (!Number.isInteger(data.rowIndex) || !Number.isInteger(data.columnIndex) || !Array.isArray(data.values)) {
+    throw new Error('A planilha retornou dados incompletos para verificação.');
+  }
+  return data.values
+    .filter((_, index) => data.rowIndex + index >= 2)
+    .map(row => [...Array(data.columnIndex).fill(''), ...row]);
 }
 
 /**
@@ -90,7 +108,7 @@ export async function appendRowsToExcel(
   items: ARPItem[],
   type: SheetType,
   driveId?: string
-): Promise<{ success: boolean; updatedRows?: number; error?: string }> {
+): Promise<{ success: boolean; updatedRows?: number; updatedRange?: string; error?: string }> {
   try {
     const { headers, map } = getSheetMapper(type);
     const base = driveId 
@@ -100,16 +118,15 @@ export async function appendRowsToExcel(
     // Ler range atual para encontrar próxima linha
     const rangeUrl = `${base}/usedRange`;
     const rangeResponse = await fetch(rangeUrl, {
-      ...FETCH_OPTIONS, headers: { 'Authorization': `Bearer ${accessToken}` },
+      ...fetchOptions(), headers: { 'Authorization': `Bearer ${accessToken}` },
     });
 
     let startRow = 1;
     if (rangeResponse.ok) {
       const data = await rangeResponse.json();
-      startRow = (data.rowCount || 0) + 1;
+      startRow = Math.max(3, (data.rowIndex || 0) + (data.rowCount || 0) + 1);
     } else if (rangeResponse.status === 404) {
-      // Aba não existe, criar com cabeçalho
-      startRow = 1;
+      throw new Error('A aba de destino não foi encontrada.');
     } else {
       throw new Error(`Erro ao ler planilha: ${rangeResponse.statusText}`);
     }
@@ -121,22 +138,22 @@ export async function appendRowsToExcel(
     // Preparar range para escrita
     const colCount = headers.length;
     const endCol = toExcelColumnName(colCount);
-    const rangeAddress = startRow === 1 
-      ? `${sheetName}!A1:${endCol}${values.length + 1}`
-      : `${sheetName}!A${startRow}:${endCol}${startRow + values.length - 1}`;
+    const rangeAddress = `${sheetName}!A${startRow}:${endCol}${startRow + values.length - 1}`;
     
     // Se for primeira linha, incluir cabeçalho
-    const writeValues = startRow === 1 ? [headers, ...values] : values;
+    const formulaColumns = type === 'consumo' ? [3, 6, 7, 14, 16] : type === 'permanente' ? [4, 6] : [2, 4, 11, 13];
+    const writeValues = values.map(row => row.map((value, index) => formulaColumns.includes(index) ? null : value));
+    const formulas = values.map(row => row.map((value, index) => formulaColumns.includes(index) ? value : null));
 
     const writeUrl = `${base}/range(address='${rangeAddress}')`;
     const writeResponse = await fetch(writeUrl, {
       method: 'PATCH',
-      ...FETCH_OPTIONS,
+      ...fetchOptions(),
       headers: {
         'Authorization': `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ values: writeValues }),
+      body: JSON.stringify({ values: writeValues, formulas }),
     });
 
     if (!writeResponse.ok) {
@@ -147,6 +164,7 @@ export async function appendRowsToExcel(
     return {
       success: true,
       updatedRows: items.length,
+      updatedRange: rangeAddress,
     };
   } catch (error: unknown) {
     console.error('Erro ao escrever no Excel Online:', error);

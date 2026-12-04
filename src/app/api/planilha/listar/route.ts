@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const provider = providerSchema.safeParse(searchParams.get('provider'));
     if (!provider.success) return NextResponse.json({ error: 'Provedor inválido.' }, { status: 400 });
+    if (!(await getServerAccessToken(req, provider.data))) return NextResponse.json({ error: 'Sua conexão expirou ou pertence a outra conta. Entre novamente.' }, { status: 401 });
 
     let spreadsheets: ConnectedSpreadsheet[] = [];
     

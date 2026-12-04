@@ -33,6 +33,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
   const [isLoading, setIsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [newSheetTitle, setNewSheetTitle] = useState('Controle de Atas - 2026');
 
   const normalizedProvider: 'google' | 'microsoft' = provider === 'google' ? 'google' : 'microsoft';
 
@@ -129,7 +130,9 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
               <FileSpreadsheet className="w-12 h-12 text-gray-300 mx-auto mb-3" />
               <p className="text-gray-500">Nenhuma planilha encontrada</p>
               <p className="text-sm text-gray-400 mt-1">
-                Verifique se você tem planilhas no {provider === 'google' ? 'Google Drive' : 'OneDrive/SharePoint'}
+                {provider === 'google'
+                  ? 'O seletor mostra apenas arquivos autorizados anteriormente para este aplicativo.'
+                  : 'Coloque o arquivo .xlsx na raiz do OneDrive corporativo e tente novamente.'}
               </p>
             </div>
           ) : (
@@ -160,22 +163,17 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
 
         {/* Footer */}
         <div className="p-4 border-t flex flex-col sm:flex-row gap-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
-          >
+          <button onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-slate-700 hover:bg-slate-50">
             Cancelar
           </button>
           {onCreateStandardSheet && (
-            <button
-              onClick={() => {
-                const title = window.prompt('Nome da nova planilha:', 'Controle de Atas - 2026');
-                if (title) onCreateStandardSheet(normalizedProvider, title);
-              }}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors text-sm font-medium"
-            >
-              + Nova Planilha Padrão
-            </button>
+            <div className="flex flex-1 flex-col gap-2 sm:flex-row">
+              <label className="sr-only" htmlFor="new-spreadsheet-title">Nome da nova planilha</label>
+              <input id="new-spreadsheet-title" value={newSheetTitle} onChange={event => setNewSheetTitle(event.target.value)} maxLength={100} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Nome da nova planilha" />
+              <button type="button" onClick={() => onCreateStandardSheet(normalizedProvider, newSheetTitle.trim())} disabled={!newSheetTitle.trim()} className="rounded-lg bg-blue-800 px-4 py-2 text-sm font-medium text-white hover:bg-blue-900 disabled:cursor-not-allowed disabled:opacity-50">
+                Criar planilha
+              </button>
+            </div>
           )}
           <button
                       onClick={() => {

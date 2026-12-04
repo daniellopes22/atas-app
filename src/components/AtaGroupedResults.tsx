@@ -7,8 +7,10 @@
 
 import { useState } from 'react';
 import { ARPItem, SelectedItems } from '@/types';
-import { convertToPncpAtaLink, calcularSaldoAdesao, getCertidoesPortais, sanitizeCnpj } from '@/lib/links';
-import { ChevronDown, ChevronUp, Clock, XCircle, CheckCircle, AlertCircle, ShieldCheck, ShieldAlert, Loader2 } from 'lucide-react';
+import { convertToPncpAtaLink } from '@/lib/links';
+import { itemSelectionKey } from '@/lib/itemSelection';
+import { daysUntil } from '@/lib/referenceDate';
+import { ChevronDown, ChevronUp, Clock, XCircle, AlertCircle } from 'lucide-react';
 
 /** Propriedades de {@link AtaGroupedResults} */
 interface AtaGroupedResultsProps {
@@ -20,6 +22,9 @@ interface AtaGroupedResultsProps {
   onSelectionChange: (selected: SelectedItems) => void;
   /** Abre o drawer lateral de detalhes do item selecionado */
   onOpenDetails: (item: ARPItem) => void;
+  balanceStatus: Record<string, 'loading' | 'done' | 'error'>;
+  brandStatus: Record<string, 'loading' | 'done' | 'none' | 'ambiguous' | 'error'>;
+  referenceDate: string;
 }
 
 /**
@@ -41,16 +46,16 @@ function groupByAta(items: ARPItem[]) {
 /**
  * Renderiza o badge semafórico de vigência/saldo do item (`Vencida`, `Esgotada`, `Saldo Reduzido`, `Disponível`).
  */
-function statusBadge(item: ARPItem) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const dataFinal = new Date(item.dataVigenciaFinal);
-  const vencido = dataFinal < today;
+function statusBadge(item: ARPItem, referenceDate: string, state?: 'loading' | 'done' | 'error') {
+  const days = daysUntil(item.dataVigenciaFinal, referenceDate);
+  const vencido = days !== null && days < 0;
   const saldo = item.saldoAdesao;
-  if (vencido) return <span className="px-2 py-0.5 bg-red-100 text-red-800 rounded-full text-xs flex items-center gap-1"><XCircle className="w-3 h-3" /> Vencida</span>;
-  if (saldo?.indicador === 'esgotado') return <span className="px-2 py-0.5 bg-red-100 text-red-800 rounded-full text-xs flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Esgotada</span>;
-  if (saldo?.indicador === 'reduzido') return <span className="px-2 py-0.5 bg-yellow-100 text-yellow-800 rounded-full text-xs flex items-center gap-1"><Clock className="w-3 h-3" /> Saldo Reduzido</span>;
-  return <span className="px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-xs flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Disponível</span>;
+  if (vencido) return <span className="flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800"><XCircle className="w-3 h-3" /> Vencida</span>;
+  if (saldo?.statusValidacao === 'fallback_teto_legal' || saldo?.quantidadeAceitaCompleta === false) return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">Saldo não confirmado; revalidar</span>;
+  if (saldo?.indicador === 'esgotado') return <span className="flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800"><AlertCircle className="w-3 h-3" /> Esgotada</span>;
+  if (saldo?.indicador === 'reduzido') return <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900"><Clock className="w-3 h-3" /> Saldo Reduzido</span>;
+  if (saldo?.indicador === 'disponivel') return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-900">Saldo estimado: {saldo.saldoDisponivelOrgao}</span>;
+  return <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full text-xs">{state === 'loading' ? 'Consultando saldo...' : 'Saldo não confirmado'}</span>;
 }
 
 /**
@@ -61,8 +66,7 @@ function regularityBadge(item: ARPItem) {
   if (!cnpj) {
     return <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full text-xs">—</span>;
   }
-  // Verificação simplificada - em produção seria chamada de API
-  return <span className="px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-xs flex items-center gap-1"><ShieldCheck className="w-3 h-3" /> Sem restrições</span>;
+  return <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full text-xs">Não verificada</span>;
 }
 
 /**
@@ -71,7 +75,7 @@ function regularityBadge(item: ARPItem) {
  * @param {AtaGroupedResultsProps} props
  * @returns {JSX.Element}
  */
-export default function AtaGroupedResults({ items, selectedItems, onSelectionChange, onOpenDetails }: AtaGroupedResultsProps) {
+export default function AtaGroupedResults({ items, selectedItems, onSelectionChange, onOpenDetails, balanceStatus, brandStatus, referenceDate }: AtaGroupedResultsProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const groups = groupByAta(items);
 
@@ -88,7 +92,7 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
   const selectAllInAta = (key: string, checked: boolean) => {
     const ataItems = groups.get(key) || [];
     const next = { ...selectedItems };
-    for (const item of ataItems) next[item.numeroControlePncpAta] = checked;
+    for (const item of ataItems) next[itemSelectionKey(item)] = checked;
     onSelectionChange(next);
   };
 
@@ -99,16 +103,16 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
 
   const ataSelectedCount = (key: string) => {
     const ataItems = groups.get(key) || [];
-    return ataItems.filter(i => selectedItems[i.numeroControlePncpAta]).length;
+    return ataItems.filter(i => selectedItems[itemSelectionKey(i)]).length;
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-      <div className="px-4 py-3 border-b bg-gray-50 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-gray-900">Resultados agrupados por Ata</h2>
-        <span className="text-xs text-gray-500">{groups.size} ata(s) · {items.length} item(ns)</span>
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
+        <h2 className="text-sm font-semibold text-slate-900">Resultados agrupados por Ata</h2>
+        <span className="text-xs text-slate-500 tabular-nums">{groups.size} ata(s) · {items.length} item(ns)</span>
       </div>
-      <div className="divide-y divide-gray-100">
+      <div className="divide-y divide-slate-100">
         {Array.from(groups.entries()).map(([key, ataItems]) => {
           const first = ataItems[0];
           const linkAta = convertToPncpAtaLink(first.numeroControlePncpAta);
@@ -116,30 +120,27 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
           const count = ataItems.length;
           const selectedCount = ataSelectedCount(key);
           const allSelected = selectedCount === count && count > 0;
-          const saldo = calcularSaldoAdesao(first.quantidadeAta, first.saldoAdesao?.quantidadeAutorizada || 0);
 
           return (
-            <div key={key} className="border-b border-gray-50 last:border-0">
-              <button
-                onClick={() => toggleAta(key)}
-                className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 hover:bg-blue-50 transition-colors"
-                aria-expanded={isExpanded}
+            <div key={key} className="border-b border-slate-100 last:border-0">
+              <div
+                className="flex w-full items-center justify-between bg-slate-50 px-4 py-3 transition-colors hover:bg-blue-50"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-2 h-8 rounded-l-full bg-blue-600" />
+                <button type="button" onClick={() => toggleAta(key)} aria-expanded={isExpanded} className="flex items-center gap-3 text-left">
+                  <div className="h-8 w-1.5 rounded-full bg-blue-800" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 truncate" title={first.numeroAtaRegistroPreco}>
-                      Ata {first.numeroAtaRegistroPreco} · Item {first.numeroItem}
+                    <p className="truncate text-sm font-semibold text-slate-900" title={first.numeroAtaRegistroPreco}>
+                      Ata {first.numeroAtaRegistroPreco || 'não informada'} · Item {first.numeroItem || 'não informado'}
                     </p>
-                    <p className="text-xs text-gray-600 truncate" title={first.nomeUnidadeGerenciadora}>
+                    <p className="truncate text-xs text-slate-600" title={first.nomeUnidadeGerenciadora}>
                       {first.nomeUnidadeGerenciadora} · {first.nomeModalidadeCompra}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-gray-700">{count} itens</span>
-                    {isExpanded ? <ChevronUp className="w-4 h-4 text-gray-500" /> : <ChevronDown className="w-4 h-4 text-gray-500" />}
+                    <span className="text-xs font-medium text-slate-700 tabular-nums">{count} itens</span>
+                    {isExpanded ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
                   </div>
-                </div>
+                </button>
                 <div className="flex items-center gap-2">
                   <label className="flex items-center gap-1 cursor-pointer text-sm">
                     <input
@@ -148,61 +149,63 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
                       onChange={(e) => selectAllInAta(key, e.target.checked)}
                       className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                     />
-                    <span className="text-gray-600">{selectedCount > 0 ? `${selectedCount} selecionado(s)` : 'Selecionar todos'}</span>
+                    <span className="text-slate-600">{selectedCount > 0 ? `${selectedCount} selecionado(s)` : 'Selecionar todos'}</span>
                   </label>
-                  <span className="px-2 py-0.5 rounded text-xs font-medium">{saldo.saldoDisponivelOrgao > 0 ? `Saldo: ${saldo.saldoDisponivelOrgao}` : 'Sem saldo'}</span>
-                  {linkAta && <a href={linkAta} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline" title="Abrir Ata no PNCP">PNCP ↗</a>}
+                  {ataItems.length === 1 && statusBadge(first, referenceDate, balanceStatus[itemSelectionKey(first)])}
+                  {linkAta && <a href={linkAta} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-blue-800 hover:underline" title="Abrir Ata no PNCP">PNCP ↗</a>}
                 </div>
-              </button>
+              </div>
 
               {isExpanded && (
-                <div className="px-4 py-2 bg-white">
+                <div className="bg-white px-4 py-2">
                   <table className="w-full text-sm divide-y divide-gray-100">
                     <thead>
-                      <tr className="bg-gray-50">
+                      <tr className="bg-slate-50">
                         <th className="w-10 px-3 py-2 text-center"></th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Item</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">PDM/CATMAT</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Descrição</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Qtd.</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Saldo Carona</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Valor Unit.</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Status</th>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Regularidade</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Item</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">PDM/CATMAT</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Descrição</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Qtd.</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Validade</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Valor Unit.</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Status</th>
+                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600">Regularidade</th>
                       </tr>
                     </thead>
                     <tbody>
                       {ataItems.map((item) => {
-                        const isSelected = selectedItems[item.numeroControlePncpAta];
-                        const daysLeft = Math.ceil((new Date(item.dataVigenciaFinal).getTime() - Date.now()) / 86_400_000);
+                        const itemKey = itemSelectionKey(item);
+                        const isSelected = selectedItems[itemKey];
+                        const daysLeft = daysUntil(item.dataVigenciaFinal, referenceDate);
                         return (
-                          <tr key={item.numeroControlePncpAta} className={`${isSelected ? 'bg-blue-50' : ''} hover:bg-gray-50`}>
+                          <tr key={itemKey} className={`${isSelected ? 'bg-blue-50' : ''} hover:bg-slate-50`}>
                             <td className="px-3 py-2 text-center">
                               <input
                                 type="checkbox"
                                 checked={isSelected}
-                                onChange={(e) => toggleItem(key, item.numeroControlePncpAta, e.target.checked)}
+                                onChange={(e) => toggleItem(key, itemKey, e.target.checked)}
                                 className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                               />
                             </td>
-                            <td className="px-3 py-2 font-mono text-xs">{item.numeroItemAta}</td>
+                            <td className="px-3 py-2 font-mono text-xs">{item.numeroItem ? item.numeroItemAta : 'Não informado'}</td>
                             <td className="px-3 py-2 font-mono text-xs">{item.codigoPdmStr}</td>
                             <td className="px-3 py-2">
-                              <div className="font-medium line-clamp-1 text-gray-900 truncate" title={item.descricaoItem} onClick={() => onOpenDetails(item)} style={{ cursor: 'pointer' }}>
-                                {item.descricaoItem}
+                              <div className="line-clamp-2 font-medium text-slate-900" title={item.descricaoItem}>
+                                {item.descricaoItem || 'Descrição não informada'}
                               </div>
-                              <div className="text-xs text-gray-500 truncate" title={item.marcaModelo}>{item.marcaModelo || '-'}</div>
+                              <button type="button" onClick={() => onOpenDetails(item)} className="mt-1 text-xs font-semibold text-blue-800 hover:underline">Ver especificações completas</button>
+                              <div className="truncate text-xs text-slate-500" title={item.marcaModelo}>{item.marcaModelo || (brandStatus[itemKey] === 'loading' ? 'Consultando marca...' : 'Marca não confirmada')}</div>
                             </td>
-                            <td className="px-3 py-2 text-xs">{item.quantidadeAta}</td>
-                            <td className="px-3 py-2 text-xs">
-                              <span className={`font-medium ${daysLeft > 90 ? 'text-green-700' : daysLeft >= 30 ? 'text-yellow-700' : 'text-red-700'}`}>
-                                {daysLeft < 0 ? 'Vencida' : `${daysLeft} dias`}
+                            <td className="px-3 py-2 text-xs tabular-nums">{item.quantidadeAta}</td>
+                            <td className="px-3 py-2 text-xs tabular-nums">
+                              <span className={`font-medium tabular-nums ${daysLeft === null ? 'text-slate-700' : daysLeft > 90 ? 'text-emerald-700' : daysLeft >= 30 ? 'text-amber-700' : 'text-rose-700'}`}>
+                                {daysLeft === null ? 'Não informada' : daysLeft < 0 ? 'Vencida' : `${daysLeft} dias`}
                               </span>
                             </td>
                             <td className="px-3 py-2 text-xs">
                               {item.valorUnitarioAta.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </td>
-                            <td className="px-3 py-2">{statusBadge(item)}</td>
+                            <td className="px-3 py-2">{statusBadge(item, referenceDate, balanceStatus[itemKey])}</td>
                             <td className="px-3 py-2">{regularityBadge(item)}</td>
                           </tr>
                         );

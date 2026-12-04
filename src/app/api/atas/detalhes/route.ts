@@ -9,9 +9,10 @@
  * - **Response 200**: `{ item: ARPItem }` | `404` se inexistente.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchARPItemDetails, enrichWithPncpLinks, enrichWithSaldoAdesao, fetchFornecedorContato } from '@/lib/api';
+import { fetchARPItemDetails, enrichWithPncpLinks, fetchFornecedorContato } from '@/lib/api';
 import { detailSchema } from '@/lib/validation';
 import { getServerAccessToken } from '@/lib/serverAuth';
+import { isLocalDesktopRequest } from '@/lib/localMode';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -24,7 +25,7 @@ export const maxDuration = 60;
  */
 export async function POST(req: NextRequest) {
   try {
-    if (!(await getServerAccessToken(req))) return NextResponse.json({ error: 'Faça login para consultar detalhes.' }, { status: 401 });
+    if (!isLocalDesktopRequest(req) && !(await getServerAccessToken(req))) return NextResponse.json({ error: 'Faça login para consultar detalhes.' }, { status: 401 });
     const parsed = detailSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -54,10 +55,6 @@ export async function POST(req: NextRequest) {
         item.contatoFornecedor = contato;
       }
     }
-
-    // Calcular saldo de adesão (por enquanto 0 autorizados)
-    const autorizados = 0; // TODO: buscar da API de adesões
-    item = enrichWithSaldoAdesao(item, autorizados);
 
     return NextResponse.json({ item });
   } catch (error: unknown) {

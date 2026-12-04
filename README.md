@@ -1,4 +1,42 @@
-# Pesquisa de Atas de Registro de Preços
+# Pesquisa de Atas — Compras públicas
+
+Aplicação web local para apoiar a pesquisa de Atas de Registro de Preços no Compras.gov.br, revisar saldo legal de adesão e organizar resultados em planilhas. A ferramenta é destinada a equipes administrativas e não substitui análise do processo, documentos oficiais ou orientação jurídica.
+
+> **Atenção:** confirme saldo, vigência, fornecedor e certidões nas fontes oficiais antes de instruir uma contratação. As integrações de escrita em Google Sheets e Excel Online ainda precisam de validação com contas institucionais e podem sofrer conflitos de edição simultânea. Não use a versão atual como registro oficial único.
+
+## Abrir no Windows sem comandos
+
+Se recebeu o pacote portátil `Pesquisa-de-Atas-Windows.zip`, extraia todos os arquivos, abra a pasta **Pesquisa de Atas** e dê dois cliques em **Abrir Pesquisa de Atas.exe**. Mantenha a janela aberta enquanto utiliza o aplicativo; use **Encerrar** no cabeçalho ou **Encerrar aplicativo** na janela do iniciador para fechar. A pesquisa e a exportação local funcionam sem conta, mas precisam de internet para consultar as fontes públicas.
+
+A versão portátil permite encerrar o serviço pelo cabeçalho, mediante confirmação. Esse comando só funciona no aplicativo local iniciado com a proteção apropriada; não fica disponível para encerrar hospedagens remotas.
+
+A versão portátil é distribuída separadamente do código-fonte e não exige instalar Node.js. Ela usa apenas o próprio computador na porta 3000 e não contém credenciais. Os botões de conexão ficam desativados enquanto um administrador não cadastrar os aplicativos Google e Microsoft e configurar credenciais válidas no ambiente do servidor; não distribua segredos em pacotes compartilhados. A configuração presente, por si só, não garante que o provedor a aceitará.
+
+A pesquisa permite escolher 10, 20, 50, 100 ou 500 itens por página; o padrão é 100 para reduzir a chance de uma página vazia após os filtros. Quantidades maiores podem demorar mais. No aplicativo portátil, a pesquisa aguarda a resposta do Portal e pode ser cancelada; na hospedagem web, o tempo é limitado. Palavra, validade final, UF e esfera são filtradas na página recebida; consulte as páginas seguintes mesmo quando a atual estiver vazia. A ordenação também se limita à página carregada. A esfera vem do cadastro atual de órgãos vinculado à UASG, não necessariamente da situação histórica da ata. Se não for possível confirmá-la, o item é omitido e um aviso é exibido. O filtro de UF usa o cadastro atual de UASGs ativas, conservado em memória por até 24 horas; unidades sem código ou não ativas são excluídas.
+
+As consultas ao cadastro de UASGs são limitadas a duas simultâneas e repetidas em caso de indisponibilidade temporária. Se o cadastro vier incompleto ou não puder ser consultado, o filtro informa a falha em vez de apresentar uma lista incompleta como definitiva.
+
+Para consultar sugestões de CATMAT, digite uma descrição e clique em **Encontrar códigos para esta descrição**. O catálogo pode retornar nenhum resultado; são exibidos no máximo os primeiros 20 códigos. Ao selecionar um código, pesquise novamente. A busca por palavra sem selecionar código continua filtrando somente a página carregada, não o catálogo inteiro.
+
+O aplicativo consulta a data no Portal de Compras, no horário de Brasília, e a exibe no formulário; ela não é calculada a partir do relógio do computador. Se não conseguir confirmá-la, a pesquisa fica indisponível até uma nova tentativa. Uma data do computador muito incorreta pode impedir a verificação de certificados HTTPS e, nesse caso, precisará ser corrigida para restabelecer a conexão segura. Por padrão, a validade final procurada vai de um mês de calendário após a data consultada até um ano depois dessa data. Por exemplo, em 02/12/2026, o intervalo será 02/01/2027 a 02/01/2028. Os atalhos permitem pesquisar atas vigentes hoje ou que vencem nos próximos 90 dias. Em **Mais filtros**, ajuste o intervalo de início da vigência exigido pelo Portal; o padrão cobre os últimos 12 meses e pode excluir atas mais antigas ainda vigentes, inclusive ao usar os atalhos.
+
+As adesões são consultadas com no máximo duas requisições simultâneas e ficam em cache local por até duas horas. O cálculo separa o teto global de 200%, o limite individual de 50%, quantidades aceitas e solicitações pendentes quando esses dados são fornecidos. O endpoint oficial de adesões informa a quantidade aprovada, mas não informa em todos os registros a quantidade solicitada ou a situação; nesses casos, a tela mostra “não informado” em vez de tratar a ausência como zero. Se a consulta falhar ou vier incompleta, o sistema exibe apenas o teto legal como estimativa, oferece **Revalidar Saldo** e não apresenta essa estimativa como confirmação do Portal. A UASG do seu órgão pode ser informada no início da página para identificar adesões próprias quando o código da unidade estiver disponível nos registros.
+
+Os limites são uma referência geral, sujeitos às condições da ata e às exceções aplicáveis. Consulte o [art. 86 da Lei nº 14.133/2021](https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm) e o [art. 32 do Decreto nº 11.462/2023](https://github.com/ctresb/leis/blob/main/federal/decretos/2023/dec-11462-2023-03-31.md); este último prevê exceções ao limite global. Uma consulta sem registros, inclusive quando o Portal não encontra o item, não dispensa confirmação com o órgão gerenciador. Nas exportações, o saldo disponível considera o limite menor informado pelo Portal quando presente; saldos não confirmados são identificados como tais.
+
+Nos detalhes, é possível consultar os empenhos do item separados por unidade e tipo. Esses registros não são somados, pois a fonte pode apresentar categorias diferentes. As listas de adesões e empenhos têm limite de segurança de 100 páginas, com até 500 registros por página; uma lista incompleta aciona o saldo de fallback e um aviso.
+
+No painel de regularidade, **Consultar dados do fornecedor** verifica separadamente a situação cadastral na BrasilAPI, o cadastro ativo do Compras.gov.br e a relação de licitantes inidôneos do TCU. A informação de SICAF apresentada no item é a registrada na ata, não uma consulta atual. Para consultar também CEIS e CNEP, solicite uma chave no [Portal da Transparência](https://portaldatransparencia.gov.br/api-de-dados) e configure `PORTAL_TRANSPARENCIA_API_KEY` no ambiente do servidor, sem divulgá-la. Sem chave, essas consultas ficam identificadas como não configuradas. Cada serviço tem sua própria fila, com até duas consultas simultâneas; recusas temporárias são repetidas automaticamente. Consultas bem-sucedidas de regularidade ficam em cache por até seis horas; contato cadastral por até 24 horas; pesquisas de atas por até 30 minutos. **Consultar novamente** força nova consulta de regularidade. Falhas são informadas por fonte e não significam ausência de registros. Encontrar registro não significa necessariamente sanção vigente, e não encontrar registros não comprova regularidade. Use os cinco atalhos para conferir as certidões e a situação atual nos portais oficiais; ao abrir cada portal, o aplicativo tenta copiar o CNPJ.
+
+A UASG opcional do seu órgão é salva neste navegador. Ao alterá-la, uma pesquisa em andamento é cancelada e os saldos e limites manuais existentes são descartados para evitar usar dados de outro órgão: pesquise novamente e revalide os itens selecionados. A seleção continua disponível entre páginas e ao reabrir o navegador. Nos detalhes de um item selecionado, um limite baseado em extrato pode ser anotado com justificativa para comparação; ele não altera o saldo consultado nem as fórmulas exportadas e deve ser registrado no processo. As exportações incluem o status SICAF informado na ata, que não substitui verificação atual.
+
+Em **Atualizar planilha existente**, escolha uma aba de destino e um arquivo `.xlsx` ou `.ods` de até 20 MB. **Incluir linhas na cesta** importa as linhas identificáveis da aba escolhida, sem repetir itens já selecionados; fórmulas não são usadas como identificadores e linhas incompletas são listadas. Para gravar a cesta no arquivo, selecione **Acrescentar sem repetir** ou **Atualizar coincidências identificadas** e baixe uma cópia. O arquivo escolhido não é alterado. A substituição exige uma única correspondência de ata, item, UASG e fornecedor; coincidências incompletas ou ambíguas não são alteradas e aparecem na lista para conferência. Linhas sem número de ata e de item bloqueiam a inclusão até que sejam conferidas manualmente e a caixa correspondente seja marcada. A confirmação vale apenas para o arquivo e a seleção atuais.
+
+O aplicativo preserva as demais abas e evita alterar células agrupadas, fórmulas e dados manuais que não consegue atualizar com segurança. As colunas de saldo são acrescentadas após as áreas já ocupadas, quando necessário. Planilhas protegidas, assinadas, com macros no Excel ou com estruturas não reconhecidas podem ser recusadas; não há garantia de suporte a todos os recursos de arquivos elaborados por outros programas. A importação preenche apenas os dados encontrados na planilha: saldo legal, situação atual, códigos PNCP indisponíveis e demais informações não são inventados nem confirmados. Confira os itens importados e a cópia gerada no Excel ou LibreOffice antes de usá-los e mantenha o arquivo original como segurança.
+
+As marcas também são consultadas automaticamente na pesquisa de preços do Compras.gov.br, em até três consultas simultâneas. A marca só é associada quando compra, item, CATMAT e fornecedor coincidem; resultados incompletos ou marcas conflitantes não são atribuídos. A fonte informa a marca da compra, não uma confirmação independente do conteúdo da ata: confira o documento antes de usar o dado. Abra os detalhes do item para tentar novamente quando a marca não estiver confirmada.
+
+Após pesquisar, você pode filtrar a página por marca, órgão, validade e saldo consultado, além de ordenar os resultados. O filtro por marca considera apenas marcas já encontradas na página; itens sem marca confirmada não aparecerão numa busca por marca, inclusive enquanto a consulta estiver em andamento. Itens sem consulta de adesões não aparecem no filtro de saldo. A seleção continua ativa ao trocar de visualização, aplicar filtros, fazer outra pesquisa ou mudar de página; um aviso mostra quando há itens selecionados ocultos.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.6-000000?logo=next.js)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.3.3-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/) [![Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel)](https://vercel.com/) [![Lei 14.133/2021](https://img.shields.io/badge/Compras_públicas-Lei_14.133%2F2021-1D4ED8)](https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 
@@ -15,26 +53,53 @@ Aplicação web para pesquisar Atas de Registro de Preços na API de Dados Abert
 - Reconstrução de links da Ata e do Edital no PNCP e do item no Comprasnet.
 - Barra comparativa de menor preço e preço médio quando disponível na interface.
 - Seleção de itens e inclusão em planilhas Google ou Excel Online.
-- Exportação offline para `.xlsx`.
+- Exportação offline para `.xlsx` e `.ods`, com colunas separadas para quantidade solicitada, aceita e saldo legal disponível; dados ausentes são rotulados e não se tornam zero confirmado.
+- Atualização de uma cópia de planilhas `.xlsx` e `.ods` compatíveis, com conferência de coincidências e preservação do arquivo original.
 - Abas de destino: `Atas - Mat. Consumo`, `Atas - Mat. Permanente` e `Atas - Contratos`.
 
-> Limitação atual: o código não consulta autorizações já realizadas. `quantidadeAutorizada` começa em zero. O campo CATMAT é mapeado a partir de PDM porque a resposta usada da API não fornece CATMAT separado.
+> O CATMAT usa o campo `codigoItem` da resposta de atas. A marca é pesquisada separadamente na compra correspondente e pode ficar em branco; modelo e valor estimado não são fornecidos com segurança e não são inventados. Adesões são consultadas automaticamente; falhas e respostas incompletas não são tratadas como saldo zero.
 
 ## Guia rápido para usuários
 
-1. Acesse o sistema e clique em **Continuar com Google** ou **Continuar com Microsoft**.
-2. Clique em **Conectar Planilha** e escolha uma planilha Google no Drive ou arquivo Excel `.xlsx`, `.xls` ou `.xlsm` no OneDrive.
-3. Pesquise por PDM, CATMAT ou palavra-chave. Use filtros de esfera, vigência e atas vigentes.
-4. Marque itens, escolha uma aba de destino e clique em **Incluir na Planilha**. Se preferir, use a exportação offline `.xlsx`.
+1. Abra o aplicativo portátil para pesquisar sem login. No menu **Planilhas**, baixe o modelo vazio ou, após a configuração administrativa, conecte uma planilha na nuvem.
+2. Para gravar na nuvem, entre com sua conta Google ou Microsoft e escolha uma planilha disponível.
+3. Pesquise por PDM, CATMAT ou palavra-chave. Use os filtros de período e atas vigentes.
+4. Marque itens, escolha uma aba de destino e use **Incluir na planilha** ou o menu **Baixar arquivo** para Excel (`.xlsx`) ou LibreOffice Calc (`.ods`). Em **Atualizar planilha existente**, importe linhas identificadas para a cesta ou baixe uma cópia atualizada de um arquivo local.
+
+## Instalação para desenvolvedores e equipes de TI
+
+Requer Windows, macOS ou Linux com Node.js `^20.19.0` ou `>=22.12.0`.
+
+```bash
+git clone <endereço-do-repositório>
+cd atas-app
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+No PowerShell do Windows, use `Copy-Item .env.example .env.local`. A pesquisa e as exportações locais não exigem credenciais OAuth. Para habilitar planilhas na nuvem, configure os IDs e segredos Google/Microsoft no `.env.local` do servidor, seguindo as instruções abaixo; não coloque segredos no navegador, no repositório, em issues ou no pacote portátil. Os endereços de retorno locais são `http://localhost:3000/api/auth/callback/google` e `http://localhost:3000/api/auth/callback/azure-ad`.
+
+Verifique uma alteração antes de distribuí-la:
+
+```bash
+npm run lint
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+Para gerar o pacote portátil no Windows, com Node.js instalado apenas na máquina de desenvolvimento, execute `.\scripts\gerar-portatil.ps1`. O script prepara um diretório isolado, inclui o runtime necessário, verifica o iniciador e não sobrescreve um arquivo ZIP preexistente. Para preservar o pacote que já existe em `dist`, informe outro caminho: `.\scripts\gerar-portatil.ps1 -OutputPath "$env:TEMP\Pesquisa-de-Atas-Windows.zip"`. O usuário final não precisa instalar Node.js.
 
 ## Fontes de dados e arquitetura
 
 | Integração | Informação fornecida |
 |---|---|
 | [Compras.gov.br Dados Abertos — módulo ARP](https://dadosabertos.compras.gov.br/) | Itens, atas, quantidades, valores, fornecedor, órgão e vigência. Cliente usa `modulo-arp/2_consultarARPItem`. |
-| [PNCP](https://pncp.gov.br/) | Links reconstruídos para Ata e Edital a partir de `numeroControlePncpAta`. |
+| [Compras.gov.br Dados Abertos — pesquisa de preços](https://dadosabertos.compras.gov.br/swagger-ui/index.html) | Marca informada na compra correspondente, usando `modulo-pesquisa-preco/1_consultarMaterial`. A [ferramenta de referência](https://suportedadoslivres.streamlit.app/) também utiliza essa fonte para preços de compras realizadas; esses preços não são automaticamente preços de atas. |
+| [PNCP](https://pncp.gov.br/) | Links informados pela fonte, quando disponíveis, ou reconstruídos a partir de `numeroControlePncpAta`. |
 | [Comprasnet](https://cnetmobile.estaleiro.serpro.gov.br/) | Link reconstruído para acompanhamento da proposta do item. |
-| [BrasilAPI CNPJ](https://brasilapi.com.br/) | Razão social, e-mail e telefone do fornecedor. |
+| [BrasilAPI CNPJ](https://brasilapi.com.br/) e cadastro de fornecedores do Compras.gov.br | Razão social, e-mail e telefone; o cadastro oficial também pode fornecer porte e natureza jurídica. |
 | [Google Sheets/Drive](https://developers.google.com/sheets/api) | Lista de planilhas Google, leitura de abas e inclusão de linhas. |
 | [Microsoft Graph](https://learn.microsoft.com/graph/) | Lista de arquivos Excel no OneDrive, leitura de worksheets e escrita no workbook. |
 
@@ -50,22 +115,27 @@ src/
 ├── components/                     # Formulário, tabela, exportação e seletor
 ├── lib/
 │   ├── api.ts                      # Cliente Compras.gov.br
-│   ├── links.ts                    # PNCP, Comprasnet, BrasilAPI e saldo
+│   ├── links.ts                    # PNCP, Comprasnet, BrasilAPI e saldo legado
+│   ├── saldoAdesao.ts              # Cálculo puro e normalização das adesões
 │   ├── googleSheets.ts              # Google Sheets/Drive
 │   ├── microsoftGraph.ts            # Excel Online/OneDrive
 │   ├── sheetMapping.ts              # Mapeamento das três abas
-│   └── excelExport.ts               # Exportação local XLSX
+│   ├── excelExport.ts               # Exportação local XLSX
+│   └── odsExport.ts                 # Exportação local ODS
 └── types/index.ts                  # Tipos compartilhados
 ```
 
-### Segurança e limites conhecidos
+### Privacidade, segurança e limites conhecidos
 
 - NextAuth mantém sessão no servidor e entrega tokens somente às rotas autenticadas.
 - Credenciais ficam em variáveis de ambiente e `.env*` está ignorado pelo Git.
 - Rotas validam autenticação, provedor, identificador da planilha e itens antes da escrita.
 - A aplicação usa URLs externas fixas para integrações conhecidas.
+- O processamento da cesta e os arquivos exportados localmente permanecem no navegador/computador. Para pesquisar, os filtros e requisições necessárias são enviados aos serviços públicos do Compras.gov.br e, quando aplicável, BrasilAPI/TCU/Portal da Transparência. Se o usuário optar por conexão em nuvem, os dados selecionados são enviados ao Google Sheets ou Microsoft Graph. Portanto, a ferramenta **não funciona 100% offline nem mantém todo o tráfego exclusivamente no computador**.
+- O aplicativo portátil vincula o servidor a `127.0.0.1`; o encerramento local é limitado ao modo desktop. Não exponha a porta local à rede.
 - Fórmulas e conteúdo de planilhas exigem revisão antes de uso institucional; não trate entrada externa como fórmula confiável.
-- Não há implementação identificável de bloqueio geral contra SSRF ou deduplicação de linhas no código atual; não documentar esses recursos como existentes.
+- A verificação de duplicidade é preventiva, não atômica; não impede conflitos entre usuários simultâneos.
+- O seletor Google usa `drive.file` e pode listar somente arquivos já autorizados para o aplicativo; não implementa Google Picker. O seletor Microsoft mostra somente arquivos `.xlsx` entre os 100 itens mais recentes na raiz do OneDrive, não navega por pastas ou sites SharePoint. A API Excel exige formato Open XML; `.xls` não é suportado. Consulte as restrições de conta na [documentação Microsoft](https://learn.microsoft.com/en-us/graph/api/resources/excel?view=graph-rest-1.0).
 
 ## Implantação para administrador
 
@@ -90,7 +160,7 @@ src/
 2. Cadastre plataforma **Web** com:
    - `https://<seu-dominio>.vercel.app/api/auth/callback/azure-ad`
    - `http://localhost:3000/api/auth/callback/azure-ad`
-3. Em **Permissões de API → Microsoft Graph → Delegadas**, adicione `Files.ReadWrite.All` e `User.Read`. O código também solicita `openid email profile offline_access`.
+3. Em **Permissões de API → Microsoft Graph → Delegadas**, adicione `Files.ReadWrite` e `User.Read`. O código também solicita `openid email profile offline_access`.
 4. Em **Certificados e segredos**, crie um **Client Secret** e copie o valor imediatamente.
 5. Copie IDs e segredo para `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` e `AZURE_AD_TENANT_ID`. Use `common` para o tenant padrão aceito pelo código.
 
@@ -103,12 +173,13 @@ src/
 | Variável | Obrigatória | Onde obter |
 |---|---:|---|
 | `NEXTAUTH_URL` | Sim | URL final do deploy, ex: `https://seu-app.vercel.app` (usado pelo NextAuth para callbacks). |
-| `NEXTAUTH_SECRET` | Sim | Gere com `openssl rand -base64 32`. Nunca publique. |
+| `AUTH_SECRET` ou `NEXTAUTH_SECRET` | Sim em hospedagem; opcional local | Gere com `openssl rand -base64 32`. Use um segredo estável no serviço hospedado e nunca o publique. |
 | `GOOGLE_CLIENT_ID` | Sim para Google | Google Cloud Console → credencial OAuth. |
 | `GOOGLE_CLIENT_SECRET` | Sim para Google | Google Cloud Console → credencial OAuth. |
 | `AZURE_AD_CLIENT_ID` | Sim para Microsoft | Entra → ID do aplicativo (cliente). |
 | `AZURE_AD_CLIENT_SECRET` | Sim para Microsoft | Entra → valor de Client Secret. |
 | `AZURE_AD_TENANT_ID` | Não | ID do tenant; `common` é padrão no código. |
+| `PORTAL_TRANSPARENCIA_API_KEY` | Não | Chave opcional gratuita da API de Dados Abertos do Portal da Transparência, necessária para as consultas CEIS/CNEP. |
 
 ### Callback URLs obrigatórias
 
@@ -123,7 +194,14 @@ src/
 5. Substitua `<seu-dominio>` pelo domínio Vercel real nos dois provedores OAuth.
 6. Redeploy após alterar variáveis ou callbacks.
 
-> O arquivo `src/auth.ts` lê exatamente `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, `AZURE_AD_TENANT_ID` e `NEXTAUTH_SECRET`. Não existe `GOOGLE_API_KEY` usada pela aplicação atual.
+> A autenticação usa `NEXTAUTH_SECRET` ou `AUTH_SECRET`, além das credenciais dos provedores configurados. No aplicativo local, uma chave aleatória temporária pode ser criada para a execução; sessões são perdidas ao reiniciar. Em hospedagem, configure uma chave estável. `PORTAL_TRANSPARENCIA_API_KEY` é opcional e deve permanecer somente no servidor.
+
+### Alternativa — Render
+
+1. Publique o código no GitHub e crie um **Web Service** no [Render](https://render.com/), selecionando o repositório.
+2. Escolha Node.js, use `npm ci && npm run build` para compilação e `npm start` para inicialização. Selecione o plano gratuito quando disponível.
+3. Configure `HOST=0.0.0.0`, `NEXTAUTH_URL` com a URL HTTPS do serviço e um `AUTH_SECRET` ou `NEXTAUTH_SECRET` persistente. O Render fornece `PORT`; configure também as credenciais dos provedores desejados conforme as etapas anteriores.
+4. Cadastre nos provedores OAuth os mesmos caminhos de callback acima, substituindo o domínio pelo endereço do Render, e faça o deploy. O serviço gratuito pode hibernar e demorar a responder ao primeiro acesso.
 
 ## Modelo das planilhas
 
@@ -167,6 +245,23 @@ Copy-Item .env.example .env.local
 | `npm run build` | Build de produção |
 | `npm run start` | Executar build de produção |
 | `npm run lint` | Verificar lint |
+| `npm run release:patch`, `release:minor`, `release:major` | Atualizar versão e lockfile sem criar commit ou tag |
+
+O `npm run start` usa `server.js`: no endereço local padrão, gera uma chave temporária se nenhuma estiver configurada; sessões são perdidas ao reiniciar. Para disponibilização em rede, defina `HOST`, `PORT` e uma chave persistente `NEXTAUTH_SECRET` ou `AUTH_SECRET`; não habilite o modo local. Na Vercel, configure uma chave persistente no ambiente da plataforma. O pacote portátil usa o servidor standalone gerado pelo Next.js e gera uma chave por execução no próprio iniciador.
+
+O CI verifica lint, tipos, testes e build. A automação de release cria um pacote Windows ao receber uma tag `vX.Y.Z` igual à versão do `package.json`; os comandos de versão não criam nem publicam tags. Para preparar uma versão, execute `npm run release:patch`, `npm run release:minor` ou `npm run release:major`, atualize a seção correspondente do `CHANGELOG.md` e revise as alterações. Em seguida, crie e publique a tag correspondente, por exemplo no PowerShell:
+
+```powershell
+$version = node -p "require('./package.json').version"
+git add package.json package-lock.json CHANGELOG.md
+git commit -m "chore: release v$version"
+git tag -a "v$version" -m "Release v$version"
+git push origin main --follow-tags
+```
+
+A publicação exige permissão `contents: write` no repositório. A versão atual do `package.json` deve ser alinhada à tag que será publicada.
+
+Os testes de atualização de planilhas que dependem do navegador são executados separadamente de `npm test`. Inicie `npx --no-install vite --config vitest.config.mts --host 127.0.0.1`, abra `/tests/existing-xlsx.browser.html` e `/tests/existing-ods.browser.html` no endereço informado e confirme **PASSOU** em cada página. Encerre o servidor ao terminar.
 
 ## Licença e contribuição
 
@@ -174,14 +269,14 @@ Copyright © 2026 **Daniel Lopes Ferreira**.
 
 Este projeto é software livre licenciado sob a **GNU General Public License v3.0 (GPL-3.0)** — padrão adotado pelo **Software Público Brasileiro** (Portaria STI/MP nº 46/2016 e Lei nº 9.609/1998). Você pode usar, estudar, modificar e redistribuir este código, desde que eventuais obras derivadas permaneçam sob a mesma licença livre. Consulte o texto integral em [`LICENSE`](./LICENSE).
 
-Contribuições são bem-vindas via Pull Request seguindo o checklist de [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md). Para vulnerabilidades de segurança, consulte [`SECURITY.md`](./SECURITY.md).
+Contribuições são bem-vindas via Pull Request seguindo [`CONTRIBUTING.md`](./CONTRIBUTING.md) e o checklist de [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md). Para vulnerabilidades de segurança, consulte [`SECURITY.md`](./SECURITY.md).
 
 ## Solução de problemas
 
 - **Login falha:** confira variáveis, callbacks exatos e relógio do ambiente.
 - **Planilha não aparece:** confirme provedor, permissões delegadas e arquivo no Drive/OneDrive correto.
 - **Aba não encontrada:** use um dos três nomes exatos.
-- **Saldo inesperado:** o código assume autorizações iguais a zero e aplica `Math.floor(quantidadeAta / 2)`.
+- **Saldo inesperado:** confira a consulta de adesões e confirme os dados com o órgão gerenciador; a informação pode estar incompleta ou desatualizada.
 - **`npm test` falha:** verifique se `vitest` está instalado (`npm install`) e rode `npx vitest run` para diagnóstico.
 
 ## Rotas internas
@@ -195,48 +290,10 @@ Contribuições são bem-vindas via Pull Request seguindo o checklist de [`.gith
 | `POST` | `/api/planilha/escrever` | Escreve itens na planilha |
 | `POST` | `/api/sheets/create` | Cria planilha padrão institucional (Google/Microsoft) |
 
-## Funcionalidades avançadas implementadas
+## Recursos e limites
 
-### Planilha Padrão Institucional (`/api/sheets/create`)
-Gera em memória um workbook `.xlsx` com **4 abas** prontas para uso:
-- **`Dashboard_Chefia`** — Resumo executivo com fórmulas `COUNTA`, `COUNTIF`, `COUNTIFS`, `SUM` referenciando as abas de dados. Inclui totais gerais, formatação monetária (R$) e congelamento de painéis.
-- **`Atas - Mat. Consumo`** — 17 colunas padronizadas (ID Controle PNCP, Status Vigência, Órgão, Nº Ata, Código PDM/CATMAT, Descrição, Unidade, Qtd. Homologada, Limite Carona 50%, Saldo Disponível, Valor Unitário, Valor Total, Fim Vigência, Fornecedor & Contatos, Link Ata PNCP, Link Proposta Comprasnet, Data Inclusão).
-- **`Atas - Mat. Permanente`** — Mesma estrutura da aba Consumo.
-- **`Atas - Contratos`** — Mesma estrutura da aba Consumo.
-
-Compatível com **Google Sheets** (importação via Drive API) e **Excel Online** (OneDrive/SharePoint via Microsoft Graph). Sem checkboxes internos, com cabeçalhos estilizados (azul marinho), linhas alternadas, auto-filtro e congelamento de cabeçalho.
-
-### Visualização Dupla de Resultados
-- **Agrupado por Ata** (acordeão expansível): Cabeçalho da ata com checkbox "Selecionar todos", contador de itens, saldo de carona e link PNCP. Expansão mostra tabela detalhada com checkboxes individuais por item.
-- **Lista Corrida** (`ResultsTable`): Tabela única com ordenação por coluna, filtro rápido local, seleção múltipla e badge de status (Vigente/Esgotada/Reduzido/Vencida).
-
-### Seleção Persistente
-Seleção de itens mantida entre buscas e trocas de visualização (agrupado/lista). Estado gerenciado no componente pai (`BuscarPage`) via `selectedItems: Record<string, boolean>`.
-
-### Barra de Ação Fixa (Sticky Action Bar)
-Componente `ExportButtons` fixo no rodapé quando há itens selecionados:
-- Dropdown para escolher aba de destino (Consumo/Permanente/Contratos)
-- Botão **Adicionar Selecionados à Planilha** (verifica duplicidades via `numeroControlePncpAta`)
-- Botão **+ Nova Planilha Padrão** (abre modal para nome e provedor)
-- Botão **Baixar Excel dos Selecionados** (exportação local `.xlsx`)
-- Botão **Limpar Seleção**
-
-### Enriquecimento de Dados
-- **BrasilAPI CNPJ**: Busca razão social, e-mail e telefone do fornecedor com fallback gracioso (não bloqueia fluxo se API falhar).
-- **Links PNCP**: Reconstrução de Ata (`/app/atas/{cnpj}/{ano}/{seqCompra}/{seqAta}`) e Edital (`/app/editais/{cnpj}/{ano}/{seqCompra}`) removendo zeros à esquerda das sequências.
-- **Link Comprasnet**: Monta URL com UASG (6 dígitos), prefixo `05` e Pregão (9 dígitos) + número do item.
-
-### Cálculo de Saldo (Lei 14.133/2021)
-```typescript
-limiteOrgaoCarona = Math.floor(quantidadeAta / 2)        // Art. 86, § 4º — 50% por órgão
-saldoGlobalRestante = (quantidadeAta * 2) - autorizados   // Art. 86, § 5º — teto global 2x
-saldoDisponivelOrgao = min(limiteOrgaoCarona, saldoGlobalRestante)
-```
-Indicadores: `disponivel` (verde), `reduzido` (amarelo ≤ 20% do limite), `esgotado` (vermelho = 0), `vencido` (vermelho se data final < hoje).
-
-### Segurança e Compatibilidade Vercel
-- `export const runtime = 'nodejs'` e `export const maxDuration = 60` em **todas** as rotas de API.
-- `trustHost: true` no NextAuth (`src/auth.ts`).
-- Ausência de `fs.writeFile` / gravação em disco.
-- Ausência de `http://localhost:3000` hardcoded (usa `NEXTAUTH_URL` dinâmico).
-- `.gitignore` bloqueia `.env*`, `node_modules/`, `.next/`, `coverage/`, `*.xlsx`, `*.xls`, `*.xlsm`, `*.csv`.
+- Os resultados podem ser visualizados em lista ou agrupados por ata, selecionados e exportados para Excel ou copiados para colagem.
+- A consulta de contato é feita sob demanda na BrasilAPI. Os links disponíveis são reconstruídos a partir dos dados retornados.
+- A planilha padrão contém as três abas de dados, com cabeçalhos na linha 2, e um painel de resumo. O layout das abas segue as colunas auditadas da planilha original.
+- Antes da escrita, a aplicação compara número da ata e item e permite ignorar possíveis duplicados. Atas de órgãos diferentes podem ter o mesmo número; confirme o alerta. Essa consulta não é uma operação atômica: edições simultâneas por outras pessoas podem causar duplicações ou sobrescrever dados, especialmente no Excel.
+- A escrita simultânea e as integrações com contas reais ainda precisam ser validadas. Não use a escrita em nuvem para dados importantes.

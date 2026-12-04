@@ -39,7 +39,7 @@ export function sanitizeCnpj(cnpj: string): string {
  * @property {string} orgao - Órgão emissor/responsável
  */
 export interface PortalCertidao {
-  id: 'tcu' | 'receita' | 'fgts' | 'cndt';
+  id: 'sicaf' | 'tcu' | 'receita' | 'fgts' | 'cndt';
   nome: string;
   url: string;
   suportaAutoFillUrl: boolean;
@@ -47,24 +47,31 @@ export interface PortalCertidao {
 }
 
 /**
- * Retorna a configuração dos 4 portais principais de verificação de regularidade.
+ * Retorna a configuração dos 5 portais principais de verificação de regularidade.
  *
  * @param {string} cnpj - CNPJ já sanitizado (14 dígitos numéricos)
- * @returns {PortalCertidao[]} Array com os 4 portais configurados
+ * @returns {PortalCertidao[]} Array com os 5 portais configurados
  *
  * @example
  * const portais = getCertidoesPortais('00000000000100');
- * // portais[0].url === 'https://certidoes-apf.apps.tcu.gov.br/#/certidoes?cnpj=00000000000100'
+ * // portais[0].id === 'sicaf'
  */
 export function getCertidoesPortais(cnpj: string): PortalCertidao[] {
   const cnpjLimpo = sanitizeCnpj(cnpj);
 
   return [
     {
+      id: 'sicaf',
+      nome: 'SICAF',
+      url: 'https://www3.comprasnet.gov.br/sicaf-web/',
+      suportaAutoFillUrl: false,
+      orgao: 'Cadastro de fornecedores',
+    },
+    {
       id: 'tcu',
-      nome: 'Nada Consta TCU',
+      nome: 'Certidão Consolidada TCU',
       url: `https://certidoes-apf.apps.tcu.gov.br/#/certidoes?cnpj=${cnpjLimpo}`,
-      suportaAutoFillUrl: true,
+      suportaAutoFillUrl: false,
       orgao: 'TCU / CNJ / CEIS / CNEP (Consulta Consolidada)',
     },
     {

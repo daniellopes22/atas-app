@@ -7,7 +7,7 @@
 
 import { useState } from 'react';
 import { SearchFilters } from '@/types';
-import { getDefaultDateRange } from '@/lib/api';
+import { addCalendarDays, getDefaultDateRange, getDefaultValidityRange } from '@/lib/referenceDate';
 import { Calendar, Search, Filter, X } from 'lucide-react';
 
 /** Propriedades de {@link SearchForm} */
@@ -16,6 +16,7 @@ interface SearchFormProps {
   onSearch: (filters: SearchFilters) => void;
   /** Indica estado de carregamento para desabilitar o botão de submissão */
   isLoading: boolean;
+  referenceDate: string;
 }
 
 /**
@@ -24,18 +25,42 @@ interface SearchFormProps {
  * @param {SearchFormProps} props
  * @returns {JSX.Element}
  */
-export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
+export function SearchForm({ onSearch, isLoading, referenceDate }: SearchFormProps) {
   const [filters, setFilters] = useState<SearchFilters>(() => {
-    const { min, max } = getDefaultDateRange();
+    const { min, max } = getDefaultDateRange(referenceDate);
+    const validity = getDefaultValidityRange(referenceDate);
     return {
-      esfera: 'F',
+      esfera: ['F'],
       apenasVigentesHoje: true,
       dataVigenciaInicialMin: min,
       dataVigenciaInicialMax: max,
+      dataVigenciaFinalMin: validity.min,
+      dataVigenciaFinalMax: validity.max,
+      tamanhoPagina: 100,
     };
   });
   
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [catalog, setCatalog] = useState<{ resultado: Array<{ codigoItem: number; descricaoItem?: string | null; codigoPdm?: number | null; nomePdm?: string | null }>; totalRegistros: number } | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+
+  const consultarCatalogo = async () => {
+    setCatalogLoading(true);
+    setCatalogError('');
+    setCatalog(null);
+    try {
+      const response = await fetch('/api/atas/catalogo', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ termo: filters.palavraChave }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível consultar o catálogo.');
+      setCatalog(result);
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : 'Não foi possível consultar o catálogo.');
+    } finally { setCatalogLoading(false); }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,28 +76,36 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
   };
 
   const handleClear = () => {
-    const { min, max } = getDefaultDateRange();
+    const { min, max } = getDefaultDateRange(referenceDate);
+    const validity = getDefaultValidityRange(referenceDate);
     setFilters({
-      esfera: 'F',
+      esfera: ['F'],
       apenasVigentesHoje: true,
       dataVigenciaInicialMin: min,
       dataVigenciaInicialMax: max,
+      dataVigenciaFinalMin: validity.min,
+      dataVigenciaFinalMax: validity.max,
+      tamanhoPagina: 100,
       codigoPdm: '',
       codigoCatmat: '',
       palavraChave: '',
     });
+    setCatalog(null);
+    setCatalogError('');
   };
 
   const applyKeywordExample = (palavraChave: string) => {
     setFilters(prev => ({ ...prev, palavraChave }));
+    setCatalog(null);
+    setCatalogError('');
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border p-4 space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       {/* Linha 1: Filtros principais */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div>
-          <label htmlFor="codigoPdm" className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="codigoPdm" className="mb-1 block text-sm font-semibold text-slate-700">
             Código PDM
           </label>
           <input
@@ -82,13 +115,13 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
             value={filters.codigoPdm || ''}
             onChange={handleChange}
             placeholder="Ex: 6661"
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
           />
         </div>
 
         <div>
-          <label htmlFor="codigoCatmat" className="block text-sm font-medium text-gray-700 mb-1">
-            Código CATMAT
+          <label htmlFor="codigoCatmat" className="mb-1 block text-sm font-semibold text-slate-700">
+            Código CATMAT/CATSER
           </label>
           <input
             type="text"
@@ -97,12 +130,12 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
             value={filters.codigoCatmat || ''}
             onChange={handleChange}
             placeholder="Ex: 382959"
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
           />
         </div>
 
         <div className="lg:col-span-2">
-          <label htmlFor="palavraChave" className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="palavraChave" className="mb-1 block text-sm font-semibold text-slate-700">
             Palavra-chave na descrição
           </label>
           <div className="relative">
@@ -112,66 +145,78 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
               id="palavraChave"
               name="palavraChave"
               value={filters.palavraChave || ''}
-              onChange={handleChange}
+              disabled={catalogLoading}
+              onChange={event => { handleChange(event); setCatalog(null); setCatalogError(''); }}
               placeholder="Ex: MICROCOMPUTADOR, NOTEBOOK, IMPRESSORA..."
-              className="w-full px-10 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-3 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-2 text-xs">
-            <span className="self-center text-gray-500">Testar com:</span>
-            <button type="button" onClick={() => setFilters(prev => ({ ...prev, codigoPdm: '6661' }))} className="rounded-full bg-blue-50 px-2 py-1 text-blue-700 hover:bg-blue-100">PDM 6661</button>
-            <button type="button" onClick={() => applyKeywordExample('MICROCOMPUTADOR')} className="rounded-full bg-blue-50 px-2 py-1 text-blue-700 hover:bg-blue-100">Microcomputador</button>
-            <button type="button" onClick={() => applyKeywordExample('NOTEBOOK')} className="rounded-full bg-blue-50 px-2 py-1 text-blue-700 hover:bg-blue-100">Notebook</button>
-            <button type="button" onClick={() => applyKeywordExample('MONITOR')} className="rounded-full bg-blue-50 px-2 py-1 text-blue-700 hover:bg-blue-100">Monitor</button>
+            <span className="self-center text-slate-500">Testar com:</span>
+            <button type="button" onClick={() => setFilters(prev => ({ ...prev, codigoPdm: '6661' }))} className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-blue-900 hover:bg-blue-100">PDM 6661</button>
+            <button type="button" disabled={catalogLoading} onClick={() => applyKeywordExample('MICROCOMPUTADOR')} className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-blue-900 hover:bg-blue-100">Microcomputador</button>
+            <button type="button" disabled={catalogLoading} onClick={() => applyKeywordExample('NOTEBOOK')} className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-blue-900 hover:bg-blue-100">Notebook</button>
+            <button type="button" disabled={catalogLoading} onClick={() => applyKeywordExample('MONITOR')} className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-blue-900 hover:bg-blue-100">Monitor</button>
           </div>
+          <p className="mt-1 text-xs text-slate-500">Para pesquisar por marca, use o filtro acima da tabela depois da consulta.</p>
+          <button type="button" onClick={consultarCatalogo} disabled={catalogLoading || (filters.palavraChave?.trim().length || 0) < 2} className="mt-2 text-sm text-blue-700 underline disabled:opacity-50">
+            {catalogLoading ? 'Consultando catálogo...' : 'Encontrar códigos para esta descrição'}
+          </button>
+          {catalogError && <p role="alert" className="mt-1 text-sm text-red-700">{catalogError}</p>}
+          {catalog && <div className="mt-2 rounded-lg border p-2 text-sm">
+            <p>{catalog.totalRegistros === 0 ? 'Nenhum código encontrado no catálogo.' : `Códigos encontrados: ${catalog.totalRegistros}. Mostrando até 20; selecione um para pesquisar.`}</p>
+            <ul className="mt-1 max-h-48 overflow-auto">
+              {catalog.resultado.map(entry => <li key={entry.codigoItem}><button type="button" className="py-1 text-left text-blue-700 underline" onClick={() => {
+                setFilters(prev => ({ ...prev, codigoCatmat: String(entry.codigoItem), codigoPdm: '', palavraChave: '' }));
+                setCatalog(null);
+              }}>CATMAT {entry.codigoItem} — {entry.descricaoItem || entry.nomePdm || 'Sem descrição'}{entry.codigoPdm != null ? ` (PDM ${entry.codigoPdm})` : ''}</button></li>)}
+            </ul>
+          </div>}
         </div>
       </div>
 
       {/* Linha 2: Esfera e Datas */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div>
-          <label htmlFor="esfera" className="block text-sm font-medium text-gray-700 mb-1">
-            Esfera
-          </label>
-          <select
-            id="esfera"
-            name="esfera"
-            value={filters.esfera}
-            onChange={handleChange}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="F">Federal (F)</option>
-            <option value="E">Estadual (E)</option>
-            <option value="M">Municipal (M)</option>
-            <option value="T">Todas</option>
-          </select>
+          <span className="block text-sm font-medium text-gray-700 mb-1">Esfera</span>
+          <details className="relative rounded-lg border border-gray-300 bg-white">
+            <summary className="cursor-pointer px-3 py-2 text-sm">{filters.esfera.length === 3 ? 'Todas' : filters.esfera.map(value => ({ F: 'Federal', E: 'Estadual', M: 'Municipal' })[value]).join(', ') || 'Selecione'}</summary>
+            <fieldset className="space-y-2 border-t p-3 text-sm">
+              <legend className="sr-only">Selecionar esferas</legend>
+              <label className="flex gap-2"><input type="checkbox" checked={filters.esfera.length === 3} onChange={event => setFilters(prev => ({ ...prev, esfera: event.target.checked ? ['F', 'E', 'M'] : ['F'] }))} />Todas</label>
+              {([['F', 'Federal'], ['E', 'Estadual'], ['M', 'Municipal']] as const).map(([value, label]) => (
+                <label key={value} className="flex gap-2"><input type="checkbox" checked={filters.esfera.includes(value)} onChange={event => setFilters(prev => ({ ...prev, esfera: event.target.checked ? [...prev.esfera, value] : prev.esfera.filter(entry => entry !== value) }))} />{label}</label>
+              ))}
+            </fieldset>
+          </details>
+          <p className="mt-1 text-xs text-gray-500">A esfera é verificada no cadastro de órgãos do governo.</p>
         </div>
 
         <div>
-          <label htmlFor="dataVigenciaInicialMin" className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
+          <label htmlFor="dataVigenciaFinalMin" className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
             <Calendar className="w-4 h-4" />
-            Vigência Inicial Mínima
+            Validade da ata a partir de
           </label>
           <input
             type="date"
-            id="dataVigenciaInicialMin"
-            name="dataVigenciaInicialMin"
-            value={filters.dataVigenciaInicialMin || ''}
+            id="dataVigenciaFinalMin"
+            name="dataVigenciaFinalMin"
+            value={filters.dataVigenciaFinalMin || ''}
             onChange={handleChange}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
 
         <div>
-          <label htmlFor="dataVigenciaInicialMax" className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
+          <label htmlFor="dataVigenciaFinalMax" className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
             <Calendar className="w-4 h-4" />
-            Vigência Inicial Máxima
+            Validade da ata até
           </label>
           <input
             type="date"
-            id="dataVigenciaInicialMax"
-            name="dataVigenciaInicialMax"
-            value={filters.dataVigenciaInicialMax || ''}
+            id="dataVigenciaFinalMax"
+            name="dataVigenciaFinalMax"
+            value={filters.dataVigenciaFinalMax || ''}
             onChange={handleChange}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -186,17 +231,48 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
               onChange={handleChange}
               className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
             />
-            <span className="ml-2 text-sm text-gray-700">Apenas atas vigentes hoje (dataVigenciaFinal ≥ hoje)</span>
+            <span className="ml-2 text-sm text-gray-700">Apenas atas vigentes hoje</span>
           </label>
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium text-slate-700">Atalhos de validade:</span>
+        <button type="button" onClick={() => setFilters(prev => ({ ...prev, apenasVigentesHoje: true, dataVigenciaFinalMin: referenceDate, dataVigenciaFinalMax: '' }))} className="rounded-md border border-blue-800 px-3 py-1 text-blue-800 hover:bg-blue-50">Vigentes hoje</button>
+        <button type="button" onClick={() => setFilters(prev => ({ ...prev, apenasVigentesHoje: true, dataVigenciaFinalMin: referenceDate, dataVigenciaFinalMax: addCalendarDays(referenceDate, 90) }))} className="rounded-md border border-blue-800 px-3 py-1 text-blue-800 hover:bg-blue-50">Vencem nos próximos 90 dias</button>
+        <span className="text-slate-600">A pesquisa também respeita o período de início da vigência em Mais filtros.</span>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm text-gray-700">UASG gerenciadora
+          <input type="text" inputMode="numeric" name="codigoUnidadeGerenciadoraFiltro" value={filters.codigoUnidadeGerenciadoraFiltro || ''} onChange={handleChange} placeholder="Ex: 153178" className="mt-1 block w-full rounded-lg border px-3 py-2" />
+        </label>
+        <label className="text-sm text-gray-700">Estado da unidade gerenciadora
+          <select name="uf" value={filters.uf || ''} onChange={handleChange} className="mt-1 block w-full rounded-lg border px-3 py-2">
+            <option value="">Todos os estados</option>
+            {['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'].map(uf => <option key={uf} value={uf}>{uf}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {showAdvanced && (
+        <div id="filtros-adicionais" className="grid gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+          <label className="text-sm text-gray-700">Início da vigência a partir de
+            <input type="date" name="dataVigenciaInicialMin" value={filters.dataVigenciaInicialMin || ''} onChange={handleChange} className="mt-1 block w-full rounded-lg border px-3 py-2" />
+          </label>
+          <label className="text-sm text-gray-700">Início da vigência até
+            <input type="date" name="dataVigenciaInicialMax" value={filters.dataVigenciaInicialMax || ''} onChange={handleChange} className="mt-1 block w-full rounded-lg border px-3 py-2" />
+          </label>
+          <p className="text-xs text-gray-600 sm:col-span-2">O Portal exige esse intervalo. Por padrão, busca atas iniciadas nos últimos 12 meses; amplie as datas para pesquisar atas mais antigas. O estado considera o cadastro atual de unidades ativas e é aplicado à página carregada.</p>
+        </div>
+      )}
+
       {/* Botões de ação */}
-      <div className="flex flex-wrap items-center gap-3 pt-2 border-t">
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
         <button
           type="submit"
-          disabled={isLoading}
-          className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          disabled={isLoading || filters.esfera.length === 0}
+          className="flex items-center gap-2 rounded-lg bg-blue-800 px-6 py-2.5 font-semibold text-white transition-colors hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Search className="w-5 h-5" />
           {isLoading ? 'Buscando...' : 'Buscar Atas'}
@@ -205,7 +281,8 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
         <button
           type="button"
           onClick={handleClear}
-          className="flex items-center gap-2 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-500 transition-colors"
+          disabled={catalogLoading}
+          className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
         >
           <X className="w-4 h-4" />
           Limpar
@@ -214,12 +291,25 @@ export function SearchForm({ onSearch, isLoading }: SearchFormProps) {
         <button
           type="button"
           onClick={() => setShowAdvanced(!showAdvanced)}
-          className="flex items-center gap-2 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-500 transition-colors ml-auto"
+          aria-expanded={showAdvanced}
+          aria-controls="filtros-adicionais"
+          className="ml-auto flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
         >
           <Filter className="w-4 h-4" />
           {showAdvanced ? 'Menos filtros' : 'Mais filtros'}
         </button>
+        <label className="text-sm text-gray-700">Itens por página
+          <select value={filters.tamanhoPagina ?? 10} onChange={event => {
+            const value = Number(event.target.value);
+            if ([10, 20, 50, 100, 500].includes(value)) setFilters(prev => ({ ...prev, tamanhoPagina: value }));
+          }} className="ml-2 rounded-lg border px-3 py-2">
+            {[10, 20, 50, 100, 500].map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
       </div>
+      {filters.esfera.length === 0 && <p role="alert" className="text-sm text-red-700">Selecione pelo menos uma esfera para pesquisar.</p>}
+      <p className="text-xs text-slate-600">Data de referência do Portal de Compras (horário de Brasília): {referenceDate.split('-').reverse().join('/')}.</p>
+      <p className="text-xs text-slate-500">A quantidade por página é aplicada na próxima pesquisa; páginas maiores podem demorar mais.</p>
     </form>
   );
 }

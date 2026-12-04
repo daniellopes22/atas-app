@@ -27,18 +27,22 @@ describe('sanitizeCnpj', () => {
 describe('getCertidoesPortais', () => {
   const cnpjLimpo = '00000000000100';
 
-  it('deve retornar exatamente 4 portais', () => {
+  it('deve retornar os cinco portais', () => {
     const portais = getCertidoesPortais(cnpjLimpo);
-    expect(portais).toHaveLength(4);
+    expect(portais).toHaveLength(5);
   });
 
-  it('TCU deve ter URL com ?cnpj= e suportar autoFill', () => {
+  it('TCU deve ter URL oficial e não prometer preenchimento automático', () => {
     const portais = getCertidoesPortais(cnpjLimpo);
     const tcu = portais.find(p => p.id === 'tcu');
     expect(tcu).toBeDefined();
     expect(tcu?.url).toBe(`https://certidoes-apf.apps.tcu.gov.br/#/certidoes?cnpj=${cnpjLimpo}`);
-    expect(tcu?.suportaAutoFillUrl).toBe(true);
+    expect(tcu?.suportaAutoFillUrl).toBe(false);
     expect(tcu?.orgao).toContain('TCU');
+  });
+
+  it('inclui acesso oficial ao SICAF', () => {
+    expect(getCertidoesPortais(cnpjLimpo).find(p => p.id === 'sicaf')?.url).toBe('https://www3.comprasnet.gov.br/sicaf-web/');
   });
 
   it('Receita/PGFN deve usar domínio oficial da Receita Federal', () => {

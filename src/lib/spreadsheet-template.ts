@@ -11,6 +11,7 @@
  */
 
 import * as ExcelJS from 'exceljs';
+import { getConsumoHeaders, getPermanenteHeaders, getContratoHeaders } from './sheetMapping';
 
 const NAVY = '1E3A8A';
 const LIGHT_BLUE = 'E8EEF7';
@@ -122,14 +123,16 @@ export function buildStandardWorkbook(): ExcelJS.Workbook {
   let rowIdx = 2;
   for (const cat of categorias) {
     const sheetRef = `'Atas - ${cat}'`;
+    const validity = cat === 'Mat. Consumo' ? 'M' : cat === 'Mat. Permanente' ? 'L' : 'J';
+    const total = cat === 'Contratos' ? 'E' : 'G';
     const r = dashboard.getRow(rowIdx);
     r.getCell('categoria').value = cat;
     r.getCell('total').value = { formula: `COUNTA(${sheetRef}!A:A)-1` };
-    r.getCell('vigentes').value = { formula: `COUNTIF(${sheetRef}!B:B,"Vigente")` };
+    r.getCell('vigentes').value = { formula: `COUNTIF(${sheetRef}!${validity}:${validity},">="&TODAY())` };
     r.getCell('vencendo').value = {
-      formula: `COUNTIFS(${sheetRef}!M:M,">="&TODAY(),${sheetRef}!M:M,"<="&TODAY()+60)`,
+      formula: `COUNTIFS(${sheetRef}!${validity}:${validity},">="&TODAY(),${sheetRef}!${validity}:${validity},"<="&TODAY()+60)`,
     };
-    r.getCell('valor').value = { formula: `SUM(${sheetRef}!L:L)` };
+    r.getCell('valor').value = { formula: `SUM(${sheetRef}!${total}:${total})` };
     r.getCell('valor').numFmt = '"R$" #,##0.00';
     styleDataRow(dashboard, rowIdx, rowIdx % 2 === 0);
     rowIdx++;
@@ -159,42 +162,20 @@ export function buildStandardWorkbook(): ExcelJS.Workbook {
   // ========================================================
   // Abas 2, 3, 4 — Dados
   // ========================================================
-  const sheetConfigs: Array<{ name: string }> = [
-    { name: 'Atas - Mat. Consumo' },
-    { name: 'Atas - Mat. Permanente' },
-    { name: 'Atas - Contratos' },
+  const sheetConfigs: Array<{ name: string; headers: string[] }> = [
+    { name: 'Atas - Mat. Consumo', headers: getConsumoHeaders() },
+    { name: 'Atas - Mat. Permanente', headers: getPermanenteHeaders() },
+    { name: 'Atas - Contratos', headers: getContratoHeaders() },
   ];
 
-  for (const { name } of sheetConfigs) {
+  for (const { name, headers } of sheetConfigs) {
     const ws = wb.addWorksheet(name);
-    ws.columns = DATA_HEADERS.map((h, i) => ({ header: h, key: `col${i}`, width: h === 'Descrição do Item' ? 46 : 22 }));
-
-    styleHeaderRow(ws, 1);
-    ws.getRow(1).values = DATA_HEADERS;
-
-    // Linha 2 de exemplo (ajuda o usuário a entender o preenchimento)
-    const exampleRow = ws.getRow(2);
-    exampleRow.getCell('col0').value = '75095679000149-1-000046/2025-000001';
-    exampleRow.getCell('col1').value = 'Vigente';
-    exampleRow.getCell('col2').value = '590001 - CONSELHO NACIONAL DO MINISTERIO PUBLICO';
-    exampleRow.getCell('col3').value = '00003/2025 - 90014';
-    exampleRow.getCell('col4').value = '6661';
-    exampleRow.getCell('col5').value = 'MICROCOMPUTADOR, MEMÓRIA RAM 32 GB...';
-    exampleRow.getCell('col6').value = 'UN';
-    exampleRow.getCell('col7').value = 2;
-    exampleRow.getCell('col8').value = 1;
-    exampleRow.getCell('col9').value = 1;
-    exampleRow.getCell('col10').value = 13365;
-    exampleRow.getCell('col11').value = 13365;
-    exampleRow.getCell('col12').value = '2026-11-27';
-    exampleRow.getCell('col13').value = 'CNPJ: 11101784000160 | RAZÃO SOCIAL: SR TECNOLOGIA...';
-    exampleRow.getCell('col14').value = 'https://pncp.gov.br/app/atas/11439520000111/2025/46/1';
-    exampleRow.getCell('col15').value = 'https://cnetmobile.estaleiro.serpro.gov.br/...';
-    exampleRow.getCell('col16').value = new Date().toISOString().split('T')[0];
-    styleDataRow(ws, 2, true);
+    ws.columns = headers.map((header, i) => ({ key: `col${i}`, width: header === 'Material' ? 46 : 22 }));
+    ws.getRow(2).values = headers;
+    styleHeaderRow(ws, 2);
 
     ws.views = [{ state: 'frozen', xSplit: 0, ySplit: 2, showGridLines: true }];
-    ws.autoFilter = 'A1:Q1';
+    ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: headers.length } };
   }
 
   return wb;

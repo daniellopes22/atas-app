@@ -3,9 +3,10 @@
  *
  * @module lib/excelExport
  */
-import * as XLSX from 'xlsx';
+import * as ExcelJS from 'exceljs';
 import { ARPItem, SheetType } from '@/types';
 import { getSheetMapper, rowsToSheetValues } from './sheetMapping';
+import { balanceHeaders, balanceValues } from './sheetBalance';
 
 /**
  * Converte uma lista de `ARPItem` em um `Blob` binário `.xlsx` pronto para download no navegador.
@@ -14,32 +15,50 @@ import { getSheetMapper, rowsToSheetValues } from './sheetMapping';
  * @param {SheetType} type - Tipo de aba que define cabeçalhos e colunas
  * @returns {Blob} Blob MIME `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
  */
-export function exportToExcel(
+export async function exportToExcel(
   items: ARPItem[],
   type: SheetType
-): Blob {
+): Promise<Blob> {
   const { map, headers } = getSheetMapper(type);
+  const exportHeaders = [...headers, ...balanceHeaders];
   
   // Mapear itens para linhas da planilha
-  const mappedRows = items.map((item, index) => map(item, index + 2));
-  const rows = rowsToSheetValues(mappedRows, headers);
+  const mappedRows = items.map((item, index) => map(item, index + 3));
+  const rows = rowsToSheetValues(mappedRows, headers).map((row, index) => [...row, ...balanceValues(items[index])]);
 
   // Criar workbook
-  const wb = XLSX.utils.book_new();
-  
-  // Dados com cabeçalho
-  const data = [headers, ...rows];
-  const ws = XLSX.utils.aoa_to_sheet(data);
+  const wb = new ExcelJS.Workbook();
+  wb.calcProperties.fullCalcOnLoad = true;
+  const ws = wb.addWorksheet(type === 'consumo' ? 'Atas - Mat. Consumo' :
+    type === 'permanente' ? 'Atas - Mat. Permanente' : 'Atas - Contratos');
+  ws.addRow([]);
+  ws.addRow(exportHeaders);
+  const formulaColumns = type === 'consumo' ? [3, 6, 7, 14, 16] : type === 'permanente' ? [4, 6] : [2, 4, 11, 13];
+  const validityColumn = type === 'consumo' ? 12 : type === 'permanente' ? 11 : 9;
+  rows.forEach((row, rowIndex) => {
+    row.forEach((value, column) => {
+      const cell = ws.getRow(rowIndex + 3).getCell(column + 1);
+      if (column === validityColumn && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        const date = new Date(`${value}T00:00:00Z`);
+        if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value) {
+          cell.value = date;
+          cell.numFmt = 'dd/mm/yyyy';
+          return;
+        }
+      }
+      cell.value =
+        formulaColumns.includes(column) && typeof value === 'string' && value.startsWith('=')
+          ? { formula: value.slice(1) }
+          : value;
+    });
+  });
   
   // Configurar largura das colunas
-  const colWidths = headers.map(h => Math.max(h.length, 15));
-  ws['!cols'] = colWidths.map(w => ({ wch: w }));
-  
-  XLSX.utils.book_append_sheet(wb, ws, type === 'consumo' ? 'Atas - Mat. Consumo' : 
-    type === 'permanente' ? 'Atas - Mat. Permanente' : 'Atas - Contratos');
+  const colWidths = exportHeaders.map(h => Math.max(h.length, 15));
+  colWidths.forEach((width, index) => { ws.getColumn(index + 1).width = width; });
   
   // Gerar buffer e converter para Blob
-  const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const buffer = await wb.xlsx.writeBuffer();
   return new Blob([buffer], { 
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
   });

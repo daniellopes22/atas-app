@@ -22,7 +22,10 @@ export default function HomePage() {
         router.push('/buscar');
       }
     } else if (status === 'unauthenticated') {
-      router.push('/login');
+      fetch('/api/local-mode')
+        .then(response => response.json())
+        .then(data => router.push(data.enabled ? '/buscar' : '/login'))
+        .catch(() => router.push('/login'));
     }
   }, [status, router, searchParams]);
 

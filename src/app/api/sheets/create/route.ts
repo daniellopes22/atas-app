@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Dados inválidos para criação da planilha.' }, { status: 400 });
     }
     const { title, provider, driveId } = parsed.data;
+    if (!(await getServerAccessToken(req, provider))) return NextResponse.json({ error: 'Sua conexão expirou ou pertence a outra conta. Entre novamente.' }, { status: 401 });
 
     const buffer = await generateStandardWorkbookBuffer();
     const sheetNames = getStandardSheetNames();

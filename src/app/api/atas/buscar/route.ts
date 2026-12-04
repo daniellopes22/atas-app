@@ -9,10 +9,13 @@
  * - **Response 500**: Erro genérico sem vazamento de stack trace.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchARPItems, getDefaultDateRange } from '@/lib/api';
+import { ARPSearchError, fetchARPItemsWithCache } from '@/lib/api';
+import { getDefaultDateRange } from '@/lib/referenceDate';
+import { getReferenceDate } from '@/lib/serverReferenceDate';
 import { SearchFilters } from '@/types';
 import { searchSchema } from '@/lib/validation';
 import { getServerAccessToken } from '@/lib/serverAuth';
+import { isLocalDesktopRequest } from '@/lib/localMode';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -25,28 +28,52 @@ export const maxDuration = 60;
  */
 export async function POST(req: NextRequest) {
   try {
-    if (!(await getServerAccessToken(req))) return NextResponse.json({ error: 'Faça login para pesquisar atas.' }, { status: 401 });
+    const local = isLocalDesktopRequest(req);
+    if (!local && !(await getServerAccessToken(req))) return NextResponse.json({ error: 'Faça login para pesquisar atas.' }, { status: 401 });
     const parsed = searchSchema.safeParse(await req.json());
     if (!parsed.success) return NextResponse.json({ error: 'Dados de pesquisa inválidos.' }, { status: 400 });
-    const { codigoPdm, codigoCatmat, palavraChave, esfera, dataVigenciaInicialMin, dataVigenciaInicialMax, apenasVigentesHoje } = parsed.data;
+    const { codigoPdm, codigoCatmat, codigoUnidadeGerenciadoraFiltro, palavraChave, uf, esfera, dataVigenciaInicialMin, dataVigenciaInicialMax, dataVigenciaFinalMin, dataVigenciaFinalMax, apenasVigentesHoje, pagina, tamanhoPagina } = parsed.data;
 
     // Valores padrão para datas se não informadas
-    const { min, max } = getDefaultDateRange();
+    let referenceDate: string;
+    try {
+      referenceDate = await getReferenceDate(req.signal);
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Não foi possível confirmar a data atual.' }, { status: 503 });
+    }
+    const { min, max } = getDefaultDateRange(referenceDate);
     
     const filters: SearchFilters = {
       codigoPdm,
       codigoCatmat,
+      codigoUnidadeGerenciadoraFiltro,
       palavraChave,
-      esfera: esfera || 'T',
+      uf,
+      esfera,
       dataVigenciaInicialMin: dataVigenciaInicialMin || min,
       dataVigenciaInicialMax: dataVigenciaInicialMax || max,
+      dataVigenciaFinalMin,
+      dataVigenciaFinalMax,
       apenasVigentesHoje: apenasVigentesHoje !== false,
+      pagina,
+      tamanhoPagina,
     };
 
-    const items = await fetchARPItems(filters);
-    
-    return NextResponse.json({ items, total: items.length });
+    if (filters.dataVigenciaInicialMin && filters.dataVigenciaInicialMax && filters.dataVigenciaInicialMin > filters.dataVigenciaInicialMax) {
+      return NextResponse.json({ error: 'A data inicial não pode ser posterior à data final.' }, { status: 400 });
+    }
+    if (dataVigenciaFinalMin && dataVigenciaFinalMax && dataVigenciaFinalMin > dataVigenciaFinalMax) {
+      return NextResponse.json({ error: 'A validade mínima não pode ser posterior à máxima.' }, { status: 400 });
+    }
+    const { result, cacheStatus } = await fetchARPItemsWithCache(filters, { local, signal: req.signal, referenceDate });
+
+    return NextResponse.json({ ...result, referenceDate }, {
+      headers: { 'X-Cache': cacheStatus, 'Cache-Control': 'no-store' },
+    });
   } catch (error: unknown) {
+    if (error instanceof ARPSearchError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Erro na API de busca ARP:', error);
     return NextResponse.json(
       { error: 'Não foi possível consultar o Portal de Compras agora. Tente novamente.' },

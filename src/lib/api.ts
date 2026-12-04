@@ -3,15 +3,62 @@
  *
  * @module lib/api
  * @description Responsável por consultar itens de Atas de Registro de Preços com timeout
- * explícito de 15s, normalizar o payload bruto em `ARPItem` e aplicar filtros locais
+ * explícito, normalizar o payload bruto em `ARPItem` e aplicar filtros locais
  * complementares (palavra-chave e vigência na data atual).
  */
 import axios from 'axios';
+import { z } from 'zod';
 import { ARPItem, SearchFilters } from '@/types';
+import { consultarEsfera } from '@/lib/esfera';
+import { getDefaultDateRange } from '@/lib/referenceDate';
+import { consultarUasgsUf, pertenceAUf } from '@/lib/uasgUf';
+import { itemParaPlanilhaSchema } from '@/lib/validation';
+import { readPersistentCache, writePersistentCache } from '@/lib/persistentCache';
 
 const API_BASE = 'https://dadosabertos.compras.gov.br/modulo-arp/2_consultarARPItem';
-const EXTERNAL_API_TIMEOUT_MS = 15_000;
-const SEARCH_PAGE_SIZE = 100;
+const SEARCH_TIMEOUT_MS = 55_000;
+const DETAILS_TIMEOUT_MS = 15_000;
+const searchCacheTtlMs = 30 * 60 * 1000;
+
+const searchResultSchema = z.object({
+  items: z.array(itemParaPlanilhaSchema),
+  totalPaginas: z.number().int().nonnegative(),
+  paginasNavegaveis: z.number().int().nonnegative(),
+  totalRegistros: z.number().int().nonnegative(),
+  paginasRestantes: z.number().int().nonnegative().nullable(),
+  pagina: z.number().int().positive(),
+  esferaNaoConfirmada: z.number().int().nonnegative(),
+});
+
+type SearchResult = z.infer<typeof searchResultSchema>;
+const searchInFlight = new Map<string, Promise<SearchResult>>();
+
+export async function fetchARPItemsWithCache(
+  filters: SearchFilters,
+  options: { local?: boolean; signal?: AbortSignal; referenceDate?: string } = {},
+): Promise<{ result: SearchResult; cacheStatus: 'HIT' | 'MISS' }> {
+  const key = JSON.stringify({ filters, referenceDate: options.referenceDate });
+  const cached = searchResultSchema.safeParse(await readPersistentCache<unknown>('arp-search', key));
+  if (cached.success) return { result: cached.data, cacheStatus: 'HIT' };
+
+  const pending = searchInFlight.get(key);
+  if (pending) return { result: await pending, cacheStatus: 'HIT' };
+
+  const request = fetchARPItems(filters, options).then(async result => {
+    const parsed = searchResultSchema.parse(result);
+    await writePersistentCache('arp-search', key, parsed, searchCacheTtlMs);
+    return parsed;
+  }).finally(() => searchInFlight.delete(key));
+  searchInFlight.set(key, request);
+  return { result: await request, cacheStatus: 'MISS' };
+}
+
+export class ARPSearchError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = 'ARPSearchError';
+  }
+}
 
 interface APIResponse {
   resultado: RawARPItem[];
@@ -56,43 +103,53 @@ interface RawARPItem {
   dataAssinatura?: string;
   dataVigenciaInicial?: string;
   dataVigenciaFinal?: string;
+  codigoOrgao?: number;
+  nomeOrgao?: string;
+  linkAtaPNCP?: string;
+  linkCompraPNCP?: string;
+  statusAta?: string;
+  ataExcluido?: boolean;
 }
 
 /**
  * Consulta itens de Atas de Registro de Preços na API pública do Compras.gov.br.
  *
- * @description Executa requisição GET em `2_consultarARPItem` com limite de 100 itens por página
- * e timeout de 15s (`AbortController` + `axios.timeout`). Após o mapeamento para `ARPItem`,
+ * @description Executa requisição GET em `2_consultarARPItem` com tamanho de página selecionado.
+ * Na versão web o timeout é de 55s; na versão local, aguarda a resposta ou cancelamento.
+ * Após o mapeamento para `ARPItem`,
  * aplica refinamento client-side para `palavraChave` e `apenasVigentesHoje`.
  *
  * @param {SearchFilters} filters - Critérios de busca validados
  * @returns {Promise<ARPItem[]>} Lista de itens normalizados
- * @throws {Error} Quando a API excede o timeout de 15s ou retorna erro HTTP/rede
+ * @throws {ARPSearchError} Quando a API excede o timeout ou retorna erro HTTP/rede
  */
-export async function fetchARPItems(filters: SearchFilters): Promise<ARPItem[]> {
+export async function fetchARPItems(filters: SearchFilters, options: { local?: boolean; signal?: AbortSignal; referenceDate?: string } = {}): Promise<{ items: ARPItem[]; totalPaginas: number; paginasNavegaveis: number; totalRegistros: number; paginasRestantes: number | null; pagina: number; esferaNaoConfirmada: number }> {
   const params = new URLSearchParams();
+  if ((!filters.dataVigenciaInicialMin || !filters.dataVigenciaInicialMax) && !options.referenceDate) {
+    throw new ARPSearchError('Não foi possível confirmar a data atual para definir o período de busca.', 503);
+  }
+  const defaults = options.referenceDate ? getDefaultDateRange(options.referenceDate) : undefined;
   
   if (filters.codigoPdm) params.append('codigoPdm', filters.codigoPdm);
-  if (filters.codigoCatmat) params.append('codigoCatmat', filters.codigoCatmat);
-  if (filters.palavraChave) params.append('palavraChave', filters.palavraChave);
-  if (filters.esfera && filters.esfera !== 'T') params.append('esfera', filters.esfera);
-  if (filters.dataVigenciaInicialMin) params.append('dataVigenciaInicialMin', filters.dataVigenciaInicialMin);
-  if (filters.dataVigenciaInicialMax) params.append('dataVigenciaInicialMax', filters.dataVigenciaInicialMax);
+  if (filters.codigoCatmat) params.append('codigoItem', filters.codigoCatmat);
+  if (filters.codigoUnidadeGerenciadoraFiltro) params.append('codigoUnidadeGerenciadora', filters.codigoUnidadeGerenciadoraFiltro);
+  params.append('dataVigenciaInicialMin', filters.dataVigenciaInicialMin || defaults!.min);
+  params.append('dataVigenciaInicialMax', filters.dataVigenciaInicialMax || defaults!.max);
   
-  params.append('pagina', '1');
-  params.append('tamanhoPagina', String(SEARCH_PAGE_SIZE));
+  params.append('pagina', String(filters.pagina || 1));
+  const pageSize = filters.tamanhoPagina ?? 10;
+  params.append('tamanhoPagina', String(pageSize));
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), EXTERNAL_API_TIMEOUT_MS);
     const response = await axios.get<APIResponse>(`${API_BASE}?${params.toString()}`, {
-      signal: controller.signal,
-      timeout: EXTERNAL_API_TIMEOUT_MS,
+      timeout: options.local ? 0 : SEARCH_TIMEOUT_MS,
+      signal: options.signal,
       headers: { 'Accept': 'application/json' },
     });
-    clearTimeout(timeout);
-
-    const items = response.data?.resultado || [];
+    if (!Array.isArray(response.data?.resultado) || !Number.isInteger(response.data.totalPaginas) || !Number.isInteger(response.data.totalRegistros)) {
+      throw new ARPSearchError('O Portal de Compras retornou dados inválidos. Tente novamente mais tarde.', 502);
+    }
+    const items = response.data.resultado;
     
     // Mapear campos da API para nossa interface
     let mappedItems = items.map(mapRawToARPItem);
@@ -108,30 +165,65 @@ export async function fetchARPItems(filters: SearchFilters): Promise<ARPItem[]> 
 
     // Filtro: apenas atas vigentes hoje
     if (filters.apenasVigentesHoje) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      if (!options.referenceDate) throw new ARPSearchError('Não foi possível confirmar a data atual para verificar a vigência.', 503);
       mappedItems = mappedItems.filter((item: ARPItem) => {
-        const dataFinal = new Date(item.dataVigenciaFinal);
-        return dataFinal >= today;
+          const dataFinal = item.dataVigenciaFinal?.slice(0, 10);
+          return !!dataFinal && dataFinal >= options.referenceDate!;
       });
     }
 
-    return mappedItems;
+      if (filters.dataVigenciaFinalMin || filters.dataVigenciaFinalMax) {
+        mappedItems = mappedItems.filter(item => {
+          const end = item.dataVigenciaFinal?.slice(0, 10);
+          return !!end && (!filters.dataVigenciaFinalMin || end >= filters.dataVigenciaFinalMin) &&
+            (!filters.dataVigenciaFinalMax || end <= filters.dataVigenciaFinalMax);
+        });
+      }
+
+      if (filters.uf) {
+        try {
+          const codigos = await consultarUasgsUf(filters.uf, options.signal);
+          mappedItems = mappedItems.filter(item => pertenceAUf(codigos, item.codigoUnidadeGerenciadora));
+        } catch (error) {
+          console.error('Erro ao consultar UASGs por UF:', error);
+          throw new ARPSearchError('Não foi possível verificar as unidades do estado escolhido. Tente novamente.', 502);
+        }
+      }
+
+      let esferaNaoConfirmada = 0;
+      if (filters.esfera.length < 3) {
+        const codigos = [...new Set(mappedItems.map(item => item.codigoUnidadeGerenciadora))];
+        const esferas = new Map(await Promise.all(codigos.map(async codigo => {
+          try {
+            return [codigo, await consultarEsfera(codigo)] as const;
+          } catch (error) {
+            console.error('Não foi possível consultar a esfera da UASG:', codigo, error);
+            return [codigo, undefined] as const;
+          }
+        })));
+        mappedItems = mappedItems.filter(item => {
+          const esfera = esferas.get(item.codigoUnidadeGerenciadora);
+          if (!esfera) { esferaNaoConfirmada++; return false; }
+          item.esfera = esfera;
+          return filters.esfera.includes(esfera);
+        });
+      }
+      const totalPaginas = Math.max(response.data.totalPaginas, Math.ceil(response.data.totalRegistros / pageSize));
+      return { items: mappedItems, totalPaginas: response.data.totalPaginas, paginasNavegaveis: totalPaginas, totalRegistros: response.data.totalRegistros, paginasRestantes: Number.isInteger(response.data.paginasRestantes) ? response.data.paginasRestantes : null, pagina: filters.pagina || 1, esferaNaoConfirmada };
   } catch (error) {
+    if (error instanceof ARPSearchError) throw error;
     console.error('Erro ao buscar itens ARP:', error);
     if (axios.isCancel(error) || (error as { code?: string }).code === 'ECONNABORTED') {
-      throw new Error('A API do Compras.gov.br demorou mais de 15 segundos para responder. Tente novamente.');
+      throw new ARPSearchError('O Portal de Compras demorou mais de 55 segundos para responder. Tente novamente mais tarde.', 504);
     }
-    throw new Error('Falha ao consultar a API do Compras.gov.br');
+    throw new ARPSearchError('Não foi possível consultar o Portal de Compras agora. Tente novamente mais tarde.', 502);
   }
 }
 
 /**
  * Converte um registro bruto da API Compras.gov.br no contrato interno `ARPItem`.
  *
- * @description Preenche campos legados/calculados (`codigoCatmat` a partir de `codigoPdm`,
- * `valorUnitarioEstimado` espelhando `valorUnitario`, `esfera` padrão `'F'`) para manter
- * compatibilidade com os mappers de planilha e componentes de UI.
+ * @description Normaliza os campos da fonte sem inventar marca, valor estimado ou esfera.
  *
  * @param {RawARPItem} raw - Objeto retornado em `resultado[]` pela API Compras.gov.br
  * @returns {ARPItem} Item padronizado no modelo de domínio da aplicação
@@ -139,24 +231,24 @@ export async function fetchARPItems(filters: SearchFilters): Promise<ARPItem[]> 
 function mapRawToARPItem(raw: RawARPItem): ARPItem {
   return {
     // Campos diretos da API (Ãºnicos)
-    numeroControlePncpAta: raw.numeroControlePncpAta,
-    numeroAtaRegistroPreco: raw.numeroAtaRegistroPreco,
-    numeroItem: raw.numeroItem,
+    numeroControlePncpAta: raw.numeroControlePncpAta || '',
+    numeroAtaRegistroPreco: raw.numeroAtaRegistroPreco || '',
+    numeroItem: raw.numeroItem || '',
     codigoItem: raw.codigoItem,
-    descricaoItem: raw.descricaoItem,
-    tipoItem: raw.tipoItem,
+    descricaoItem: raw.descricaoItem || '',
+    tipoItem: raw.tipoItem || '',
     quantidadeHomologadaItem: raw.quantidadeHomologadaItem,
     classificacaoFornecedor: raw.classificacaoFornecedor,
-    niFornecedor: raw.niFornecedor,
-    nomeRazaoSocialFornecedor: raw.nomeRazaoSocialFornecedor,
+    niFornecedor: raw.niFornecedor || '',
+    nomeRazaoSocialFornecedor: raw.nomeRazaoSocialFornecedor || '',
     quantidadeHomologadaVencedor: raw.quantidadeHomologadaVencedor,
     valorUnitario: raw.valorUnitario,
     valorTotal: raw.valorTotal,
     maximoAdesao: raw.maximoAdesao,
     nomeUnidadeGerenciadora: raw.nomeUnidadeGerenciadora,
     nomeModalidadeCompra: raw.nomeModalidadeCompra,
-    idCompra: raw.idCompra,
-    numeroControlePncpCompra: raw.numeroControlePncpCompra,
+    idCompra: raw.idCompra || '',
+    numeroControlePncpCompra: raw.numeroControlePncpCompra || '',
     dataHoraInclusao: raw.dataHoraInclusao,
     dataHoraAtualizacao: raw.dataHoraAtualizacao,
     quantidadeEmpenhada: raw.quantidadeEmpenhada,
@@ -173,21 +265,25 @@ function mapRawToARPItem(raw: RawARPItem): ARPItem {
     dataAssinatura: raw.dataAssinatura || '',
     dataVigenciaInicial: raw.dataVigenciaInicial || '',
     dataVigenciaFinal: raw.dataVigenciaFinal || '',
+    codigoOrgao: raw.codigoOrgao,
+    nomeOrgao: raw.nomeOrgao,
+    statusAta: raw.statusAta,
+    ataExcluido: raw.ataExcluido,
     
     // Campos calculados/mapeados para compatibilidade
-    numeroAta: raw.numeroAtaRegistroPreco,
+    numeroAta: raw.numeroAtaRegistroPreco || '',
     numeroItemAta: parseInt(raw.numeroItem, 10) || 0,
     codigoPdmStr: String(raw.codigoPdm || 0),
-    codigoCatmat: String(raw.codigoPdm || 0),
-    marcaModelo: `${raw.tipoItem || ''} ${raw.nomePdm || ''}`.trim(),
-    valorUnitarioEstimado: raw.valorUnitario || 0,
+    codigoCatmat: raw.codigoItem == null ? '' : String(raw.codigoItem),
+    marcaModelo: '',
+    valorUnitarioEstimado: null,
     valorUnitarioAta: raw.valorUnitario || 0,
     quantidadeAta: raw.quantidadeHomologadaItem || 0,
     uasg: raw.codigoUnidadeGerenciadora || '',
     orgaoNome: raw.nomeUnidadeGerenciadora || '',
-    esfera: 'F',
-    linkAtaPncp: '',
-    linkEditalPncp: '',
+    esfera: undefined,
+    linkAtaPncp: raw.linkAtaPNCP || '',
+    linkEditalPncp: raw.linkCompraPNCP || '',
     linkPropostaItem: '',
     contatoFornecedor: undefined,
     saldoAdesao: undefined,
@@ -204,17 +300,10 @@ export async function fetchARPItemDetails(numeroControlePncpAta: string): Promis
   try {
     const params = new URLSearchParams();
     params.append('numeroControlePncpAta', numeroControlePncpAta);
-    params.append('pagina', '1');
-    params.append('tamanhoPagina', '10');
-    
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), EXTERNAL_API_TIMEOUT_MS);
-    const response = await axios.get(`${API_BASE}?${params.toString()}`, {
-      signal: controller.signal,
-      timeout: EXTERNAL_API_TIMEOUT_MS,
+    const response = await axios.get(`https://dadosabertos.compras.gov.br/modulo-arp/2.1_consultarARPItem_Id?${params.toString()}`, {
+      timeout: DETAILS_TIMEOUT_MS,
       headers: { 'Accept': 'application/json' },
     });
-    clearTimeout(timeout);
     
     const items = response.data?.resultado || [];
     if (items.length === 0) return null;
@@ -222,50 +311,11 @@ export async function fetchARPItemDetails(numeroControlePncpAta: string): Promis
     return mapRawToARPItem(items[0]);
   } catch (error) {
     console.error('Erro ao buscar detalhes do item ARP:', error);
-    return null;
+    throw new Error('Não foi possível consultar os detalhes no Portal de Compras.');
   }
 }
 
-/**
- * Formata uma instância `Date` no padrão `YYYY-MM-DD` para inputs HTML de data.
- *
- * @param {Date} date - Data a formatar
- * @returns {string} Data ISO truncada (`YYYY-MM-DD`)
- */
-export function formatDateForInput(date: Date): string {
-  return date.toISOString().split('T')[0];
-}
-
-/**
- * Calcula o intervalo padrão de busca de vigência (últimos 12 meses até hoje).
- *
- * @returns {{ min: string; max: string }} Datas `min` e `max` no formato `YYYY-MM-DD`
- */
-export function getDefaultDateRange(): { min: string; max: string } {
-  const today = new Date();
-  const max = formatDateForInput(today);
-  
-  const minDate = new Date();
-  minDate.setMonth(minDate.getMonth() - 12);
-  const min = formatDateForInput(minDate);
-  
-  return { min, max };
-}
-
-/**
- * Consulta a quantidade já autorizada em adesões ("caronas") para um item de Ata.
- *
- * @description Placeholder seguro até a integração do endpoint `/modulo-arp/5_consultarAdesoesItem`.
- * Retorna `0`, fazendo o cálculo assumir teto integral de 50% por órgão até consulta externa.
- *
- * @param {string} numeroControlePncpAta - Identificador PNCP da Ata
- * @returns {Promise<number>} Quantidade autorizada acumulada (atualmente `0`)
- */
-export async function fetchAdesoesCaronas(): Promise<number> {
-  // TODO: Implementar consulta ao endpoint /modulo-arp/5_consultarAdesoesItem
-  return 0;
-}
-
 // Re-export from links.ts
-export { enrichWithPncpLinks, enrichWithSaldoAdesao, fetchFornecedorContato, calcularSaldoAdesao, formatContatoPlanilha } from './links';
+export { enrichWithPncpLinks, enrichWithSaldoAdesao, calcularSaldoAdesao, formatContatoPlanilha } from './links';
+export { fetchFornecedorContato } from './supplierData';
   
