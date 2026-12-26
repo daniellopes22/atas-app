@@ -155,7 +155,7 @@ export async function appendRowsToSheet(
     console.error('Erro ao escrever no Google Sheets:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Erro desconhecido ao escrever no Google Sheets',
+      error: 'Não foi possível gravar no Google Sheets agora.',
     };
   }
 }
