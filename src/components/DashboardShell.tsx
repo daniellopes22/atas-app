@@ -189,6 +189,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     <DashboardContext.Provider value={{ setSelectedCount }}>
       <div className="min-h-screen bg-slate-50 text-slate-900">
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
+        <div aria-hidden="true" className="h-1 bg-[linear-gradient(90deg,#1351b4_0_55%,#168821_55%_80%,#ffcd07_80%_100%)]" />
           <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
             <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 py-3">
               <a href="/buscar#pesquisa" onClick={() => openTab('pesquisa')} className="flex min-w-0 items-center gap-3">
