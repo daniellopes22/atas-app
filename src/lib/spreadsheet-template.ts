@@ -18,27 +18,6 @@ const LIGHT_BLUE = 'E8EEF7';
 const WHITE = 'FFFFFF';
 const FFWHITE = `FF${WHITE}`;
 
-/** Cabeçalhos padrão das abas operacionais de atas */
-const DATA_HEADERS = [
-  'ID Controle (PNCP-Item)',
-  'Status Vigência',
-  'Órgão Gerenciador (UASG)',
-  'Nº Ata / Pregão',
-  'Código PDM/CATMAT',
-  'Descrição do Item',
-  'Unidade',
-  'Qtd. Homologada',
-  'Limite Carona Órgão (50%)',
-  'Saldo Disponível Real',
-  'Valor Unitário',
-  'Valor Total Disponível',
-  'Fim da Vigência',
-  'Fornecedor & Contatos (BrasilAPI)',
-  'Link Ata PNCP',
-  'Link Proposta Comprasnet',
-  'Data Inclusão',
-];
-
 /**
  * Aplica estilização institucional azul-marinho na linha de cabeçalho.
  *
