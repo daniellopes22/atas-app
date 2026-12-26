@@ -24,6 +24,7 @@ import { SelectionBar } from '@/components/SelectionBar';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { useFocusTrap } from '@/components/useFocusTrap';
+import { buscarAtas } from '@/lib/desktop';
 
 // Force dynamic rendering for this page
 export const dynamic = 'force-dynamic';
@@ -356,19 +357,7 @@ export default function BuscarPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/atas/buscar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(filters),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.error || 'Erro ao buscar itens');
-      }
-
-      const data = await response.json();
+      const data = await buscarAtas(filters, referenceDate || new Date().toISOString().slice(0, 10), controller.signal);
       if (controller.signal.aborted) return;
       if (typeof data.referenceDate !== 'string') throw new Error('O Portal não informou a data de referência da pesquisa.');
       setReferenceDate(data.referenceDate);
@@ -405,7 +394,7 @@ export default function BuscarPage() {
       setSlowSearch(false);
       setIsLoading(false);
     }
-  }, [loadBalances, loadBrands, queryString, router]);
+  }, [loadBalances, loadBrands, queryString, referenceDate, router]);
 
   useEffect(() => {
     if (!referenceDate) return;

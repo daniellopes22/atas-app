@@ -3,9 +3,12 @@
 Decisão de Daniel em 25/12/2026. Este documento é o plano e o critério de
 aceite da migração; o estado de cada fase é atualizado aqui e no CHANGELOG.
 
-> Estado em 26/12/2026: somente a fase 1 (fundação) foi criada; o aplicativo
-> Tauri ainda não foi compilado nas plataformas-alvo e as fases 2 a 6 não
-> foram implementadas.
+> Estado em 26/12/2026: fases 1 e 2 implementadas; fase 3 implementada no
+> código (comandos locais de busca/diagnóstico/configuração e esqueletos
+> tipados das consultas HTTPS), mas o aplicativo Tauri ainda não foi
+> compilado nas plataformas-alvo — sem toolchain Rust no ambiente de
+> desenvolvimento, a validação depende do workflow de build ou de máquina
+> com Rust. Fases 4 a 6 não implementadas.
 
 ## Proposta aprovada
 
@@ -49,8 +52,15 @@ Fontes oficiais: API de dados abertos · repositório CSV · PNCP · Sheets/Grap
    importação única de ~60 s (519.811 itens vigentes), busca
    "microcomputador ssd" em 0,28 s contra 6,3 s da varredura, mesmos 325
    itens; "computador ssd" encontra 332 com o sinônimo declarado.
-3. **Comandos locais**: busca, saldo/adesões, preço praticado, unidades e
-   objeto migrados das rotas do servidor para comandos Tauri.
+3. **Comandos locais** (implementada no código em 26/12/2026, sem
+   compilação Rust validada): `diagnostico`, `buscar_local` sobre o índice
+   SQLite da fase 2 (mesmo arquivo/formato, sinônimos e filtros) e
+   `configuracao_local` no núcleo Rust; interface roteia a busca na base
+   local para o comando quando roda no aplicativo de mesa, com erro em
+   linguagem de agente e reserva da rota web fora dele. Saldo/adesões,
+   preço praticado, unidades, objeto e regularidade são comandos tipados
+   que declaram não estar migrados (esqueleto) — a migração HTTPS dessas
+   consultas é trabalho seguinte, sem resultado inventado.
 4. **Planilha local**: diálogos nativos de abrir/salvar, detecção de arquivo
    bloqueado e cópia de segurança.
 5. **Login opcional**: OAuth PKCE Google/Microsoft e escrita em

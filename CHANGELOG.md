@@ -4,6 +4,12 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 
 ## [Não lançado]
 
+### Fase 3 — Comandos locais Tauri (26/12/2026)
+- Núcleo Rust: `diagnostico` com presença real do índice, `buscar_local` sobre o SQLite FTS5 da fase 2 (sinônimos, filtros estruturados, paginação, mesmo formato da rota web) e `configuracao_local`; capabilities mínimas mantidas.
+- Interface: busca na base local roteada para o comando local dentro do aplicativo de mesa (`lib/desktop.buscarAtas`), com erro em linguagem de agente e rota web como reserva fora dele; testes de roteamento com invoke simulado (125 testes).
+- Esqueleto declarado: saldo/adesões, preço praticado, unidades, objeto e regularidade são comandos tipados que informam não estar migrados; nenhuma consulta HTTPS foi fingida no núcleo local.
+- Não compilado neste ambiente (sem toolchain Rust): validação do núcleo depende do workflow de build ou de máquina com Rust/Tauri.
+
 ### Fase 2 — Índice SQLite local (26/12/2026)
 - Base oficial semanal importada para SQLite FTS5 (`node:sqlite` embutido, sem dependência nativa de terceiros), arquivo único no cache do app, só itens vigentes; reimportação quando a base oficial muda, com data da base visível.
 - Busca textual com ranking e sinônimos do domínio declarados na resposta (computador → microcomputador, laptop → notebook, carro → automóvel/veículo etc.), mantendo filtros estruturados e teto de coleta declarado.
