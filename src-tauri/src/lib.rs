@@ -1,6 +1,8 @@
 //! Núcleo de mesa do Atas app (Tauri 2).
 //!
-//! Fase 3 da migração (docs/MIGRACAO-TAURI.md): comandos locais.
+//! Fases 3-4 da migração (docs/MIGRACAO-TAURI.md): comandos locais.
+//! - Fase 4: planilha local com diálogo nativo, leitura e escrita direta
+//!   no caminho indicado, cópia de segurança e escrita atômica.
 //! - `diagnostico`: versão, plataforma e presença do índice local.
 //! - `buscar_local`: busca no índice SQLite FTS5 da fase 2 (mesmo arquivo
 //!   e formato: tabelas `meta`, `itens`, `itens_fts`), com sinônimos.
@@ -308,10 +310,162 @@ fn consultar_regularidade(_cnpj: String) -> Result<serde_json::Value, String> {
     Err(nao_migrado("A consulta de regularidade do fornecedor"))
 }
 
+
+/// Resultado da gravação de planilha local.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GravacaoPlanilha {
+    pub caminho: String,
+    pub backup: Option<String>,
+}
+
+fn extensao_planilha(caminho: &std::path::Path) -> Result<String, String> {
+    let ext = caminho
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if ext == "xlsx" || ext == "ods" {
+        Ok(ext)
+    } else {
+        Err("Escolha uma planilha Excel (.xlsx) ou LibreOffice (.ods).".to_string())
+    }
+}
+
+fn erro_arquivo(acao: &str, erro: &std::io::Error) -> String {
+    match erro.kind() {
+        std::io::ErrorKind::PermissionDenied => format!(
+            "Não foi possível {acao}: o arquivo pode estar aberto no Excel/LibreOffice ou sem permissão de escrita. Feche a planilha e tente de novo; nada foi alterado."
+        ),
+        std::io::ErrorKind::NotFound => format!(
+            "Não foi possível {acao}: o arquivo ou a pasta não foi encontrado. Confira o caminho e tente de novo."
+        ),
+        _ => format!("Não foi possível {acao}. Nada foi alterado; tente de novo ou escolha outra pasta."),
+    }
+}
+
+/// Diálogo nativo para abrir uma planilha existente (.xlsx/.ods).
+#[tauri::command]
+async fn escolher_planilha_abrir(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .add_filter("Planilha", &["xlsx", "ods"])
+        .blocking_pick_file()
+        .and_then(|c| c.into_path().ok())
+        .map(|c| c.to_string_lossy().to_string())
+}
+
+/// Diálogo nativo para salvar a planilha no caminho indicado pelo usuário.
+#[tauri::command]
+async fn escolher_planilha_salvar(app: tauri::AppHandle, nome_sugerido: String) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .add_filter("Planilha", &["xlsx", "ods"])
+        .set_file_name(&nome_sugerido)
+        .blocking_save_file()
+        .and_then(|c| c.into_path().ok())
+        .map(|c| c.to_string_lossy().to_string())
+}
+
+/// Lê a planilha indicada (base64), com limite de 20 MB.
+#[tauri::command]
+fn ler_planilha_local(caminho: String) -> Result<String, String> {
+    use base64::Engine;
+    let path = std::path::Path::new(&caminho);
+    extensao_planilha(path)?;
+    let meta = std::fs::metadata(path).map_err(|e| erro_arquivo("abrir a planilha", &e))?;
+    if meta.len() > 20 * 1024 * 1024 {
+        return Err("Escolha uma planilha de até 20 MB.".to_string());
+    }
+    let bytes = std::fs::read(path).map_err(|e| erro_arquivo("abrir a planilha", &e))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// Grava a planilha direto no caminho indicado: cópia de segurança do
+/// arquivo existente, escrita em temporário na mesma pasta e renomeação
+/// (atômica no mesmo volume), para não corromper o original.
+#[tauri::command]
+fn gravar_planilha_local(
+    caminho: String,
+    conteudo_base64: String,
+    criar_backup: bool,
+) -> Result<GravacaoPlanilha, String> {
+    use base64::Engine;
+    use std::io::Write;
+    let path = std::path::Path::new(&caminho);
+    extensao_planilha(path)?;
+    let pasta = path
+        .parent()
+        .ok_or_else(|| "Escolha uma pasta válida para salvar a planilha.".to_string())?;
+    if !pasta.is_dir() {
+        return Err("A pasta indicada não existe. Escolha outra pasta e tente de novo.".to_string());
+    }
+    // Arquivo de trava do Excel (~$nome.xlsx): planilha provavelmente aberta.
+    if let Some(nome) = path.file_name().and_then(|n| n.to_str()) {
+        if pasta.join(format!("~${nome}")).exists() {
+            return Err("A planilha parece estar aberta no Excel. Feche o arquivo e tente de novo; nada foi alterado.".to_string());
+        }
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(conteudo_base64.as_bytes())
+        .map_err(|_| "O conteúdo da planilha chegou inválido. Nada foi alterado; tente de novo.".to_string())?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        return Err("A planilha gerada passou de 20 MB e não foi gravada.".to_string());
+    }
+    let mut backup = None;
+    if path.exists() {
+        // Testa escrita sem truncar: detecta bloqueio/permissão antes de mexer.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .map_err(|e| erro_arquivo("gravar a planilha", &e))?;
+        if criar_backup {
+            let carimbo = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let destino = pasta.join(format!(
+                "{}.bak-{carimbo}",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
+            std::fs::copy(path, &destino).map_err(|e| erro_arquivo("criar a cópia de segurança", &e))?;
+            backup = Some(destino.to_string_lossy().to_string());
+        }
+    }
+    let temporario = pasta.join(format!(".atas-app-{}.tmp", std::process::id()));
+    let gravar = (|| -> Result<(), String> {
+        let mut arquivo = std::fs::File::create(&temporario)
+            .map_err(|e| erro_arquivo("gravar a planilha", &e))?;
+        arquivo
+            .write_all(&bytes)
+            .and_then(|_| arquivo.sync_all())
+            .map_err(|e| erro_arquivo("gravar a planilha", &e))?;
+        drop(arquivo);
+        // No Windows, renomear sobre arquivo existente falha: remove antes
+        // (a cópia de segurança já foi criada quando pedida).
+        #[cfg(windows)]
+        if path.exists() {
+            std::fs::remove_file(path).map_err(|e| erro_arquivo("gravar a planilha", &e))?;
+        }
+        std::fs::rename(&temporario, path).map_err(|e| erro_arquivo("gravar a planilha", &e))
+    })();
+    if gravar.is_err() {
+        let _ = std::fs::remove_file(&temporario);
+    }
+    gravar?;
+    Ok(GravacaoPlanilha {
+        caminho: caminho.clone(),
+        backup,
+    })
+}
+
 /// Ponto de entrada do aplicativo de mesa.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             diagnostico,
             configuracao_local,
@@ -320,7 +474,11 @@ pub fn run() {
             consultar_preco_praticado,
             consultar_unidades_item,
             consultar_objeto_ata,
-            consultar_regularidade
+            consultar_regularidade,
+            escolher_planilha_abrir,
+            escolher_planilha_salvar,
+            ler_planilha_local,
+            gravar_planilha_local
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Atas app");

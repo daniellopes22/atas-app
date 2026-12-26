@@ -3,12 +3,13 @@
 Decisão de Daniel em 25/12/2026. Este documento é o plano e o critério de
 aceite da migração; o estado de cada fase é atualizado aqui e no CHANGELOG.
 
-> Estado em 26/12/2026: fases 1 e 2 implementadas; fase 3 implementada no
-> código (comandos locais de busca/diagnóstico/configuração e esqueletos
-> tipados das consultas HTTPS), mas o aplicativo Tauri ainda não foi
-> compilado nas plataformas-alvo — sem toolchain Rust no ambiente de
-> desenvolvimento, a validação depende do workflow de build ou de máquina
-> com Rust. Fases 4 a 6 não implementadas.
+> Estado em 26/12/2026: fases 1 e 2 implementadas; fases 3 e 4
+> implementadas no código (comandos locais de busca/diagnóstico/
+> configuração, esqueletos tipados das consultas HTTPS e planilha local
+> com diálogo nativo, cópia de segurança e escrita atômica), mas o
+> aplicativo Tauri ainda não foi compilado nas plataformas-alvo — sem
+> toolchain Rust no ambiente de desenvolvimento, a validação depende do
+> workflow de build ou de máquina com Rust. Fases 5 e 6 não implementadas.
 
 ## Proposta aprovada
 
@@ -61,8 +62,17 @@ Fontes oficiais: API de dados abertos · repositório CSV · PNCP · Sheets/Grap
    preço praticado, unidades, objeto e regularidade são comandos tipados
    que declaram não estar migrados (esqueleto) — a migração HTTPS dessas
    consultas é trabalho seguinte, sem resultado inventado.
-4. **Planilha local**: diálogos nativos de abrir/salvar, detecção de arquivo
-   bloqueado e cópia de segurança.
+4. **Planilha local** (implementada no código em 26/12/2026, sem compilação
+   Rust validada): diálogos nativos de abrir/salvar (plugin dialog,
+   capabilities só de diálogo), leitura da planilha indicada e escrita
+   direta no caminho escolhido com cópia de segurança (`.bak-<carimbo>`),
+   escrita atômica (temporário na mesma pasta + renomear), detecção de
+   arquivo aberto no Excel (trava `~$`) ou sem permissão com erro em
+   linguagem de agente. O conteúdo reaproveita o mapeamento existente
+   (abas Consumo/Permanente/Contratos, fórmulas de saldo, sem duplicar
+   itens, atualização de coincidências); no navegador continua
+   exportar/importar cópia. Diálogo nativo e escrita real só validados em
+   máquina Windows/Linux com o aplicativo compilado.
 5. **Login opcional**: OAuth PKCE Google/Microsoft e escrita em
    Sheets/Excel Online a partir da máquina do usuário.
 6. **Distribuição**: release portátil Windows + AppImage, atualizador

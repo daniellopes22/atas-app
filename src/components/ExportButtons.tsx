@@ -11,6 +11,7 @@ import { mapToConsumoRow, mapToPermanenteRow, mapToContratoRow } from '@/lib/she
 import { downloadBlob as downloadExcel } from '@/lib/download';
 import { Download, Clipboard, Check, Loader2, AlertCircle, FileSpreadsheet, X, ChevronDown } from 'lucide-react';
 import ExistingSpreadsheetUpdate from './ExistingSpreadsheetUpdate';
+import { escolherPlanilhaAbrir, escolherPlanilhaSalvar, gravarPlanilhaLocal, isDesktopApp, lerPlanilhaLocal } from '@/lib/desktop';
 import { useToast } from './Toast';
 import { useFocusTrap } from './useFocusTrap';
 import { useRef } from 'react';
@@ -142,6 +143,53 @@ export default function ExportButtons({
     }
   };
 
+
+  const [localStatus, setLocalStatus] = useState<'idle' | 'loading'>('idle');
+  const noAplicativoDeMesa = isDesktopApp();
+
+  // Fase 4: no aplicativo de mesa, grava direto no caminho indicado,
+  // com cópia de segurança; no navegador, vale baixar/importar cópia.
+  const handleSalvarNaMinhaPlanilha = async () => {
+    setLocalStatus('loading');
+    try {
+      const caminho = await escolherPlanilhaSalvar(`atas-${sheetType}-${new Date().toISOString().split('T')[0]}.xlsx`);
+      if (!caminho) return;
+      const blob = caminho.toLowerCase().endsWith('.ods')
+        ? await (await import('@/lib/odsExport')).exportToOds(selectedItems, sheetType)
+        : await (await import('@/lib/excelExport')).exportToExcel(selectedItems, sheetType);
+      const resultado = await gravarPlanilhaLocal(caminho, blob);
+      showToast('success', resultado.backup
+        ? `Planilha gravada em ${resultado.caminho}. Cópia de segurança do arquivo anterior: ${resultado.backup}.`
+        : `Planilha gravada em ${resultado.caminho}.`);
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : 'Não foi possível gravar a planilha.', 8000);
+    } finally {
+      setLocalStatus('idle');
+    }
+  };
+
+  const handleAbrirPlanilhaParaAtualizar = async () => {
+    setLocalStatus('loading');
+    try {
+      const caminho = await escolherPlanilhaAbrir();
+      if (!caminho) return;
+      const buffer = await lerPlanilhaLocal(caminho);
+      const resultado = caminho.toLowerCase().endsWith('.ods')
+        ? await (await import('@/lib/existingOds')).updateExistingOds(buffer, sheetType, selectedItems, 'append')
+        : await (await import('@/lib/existingXlsx')).updateExistingXlsx(buffer, sheetType, selectedItems, 'append');
+      if (!resultado.appended && !resultado.replaced) {
+        showToast('error', 'Nenhum item pôde ser incluído ou atualizado com segurança; a planilha não foi alterada.', 8000);
+        return;
+      }
+      const gravacao = await gravarPlanilhaLocal(caminho, resultado.blob);
+      showToast('success', `Planilha atualizada: ${resultado.appended} incluído(s), ${resultado.replaced} atualizado(s), ${resultado.skipped} já presente(s).${gravacao.backup ? ` Cópia de segurança: ${gravacao.backup}.` : ''}`);
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : 'Não foi possível atualizar a planilha.', 8000);
+    } finally {
+      setLocalStatus('idle');
+    }
+  };
+
   const selectedCount = selectedItems.length;
 
   if (selectedCount === 0) {
@@ -200,6 +248,20 @@ export default function ExportButtons({
           )}
         </button>
 
+
+        {noAplicativoDeMesa && (
+          <>
+            <button type="button" onClick={() => void handleSalvarNaMinhaPlanilha()} disabled={localStatus === 'loading'}
+              className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+              {localStatus === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+              Salvar na minha planilha
+            </button>
+            <button type="button" onClick={() => void handleAbrirPlanilhaParaAtualizar()} disabled={localStatus === 'loading'}
+              className="flex items-center gap-2 rounded-lg border border-emerald-700 px-4 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50">
+              Abrir planilha para atualizar
+            </button>
+          </>
+        )}
         <details className="relative">
           <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
             {downloadStatus === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}

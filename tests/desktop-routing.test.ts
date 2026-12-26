@@ -37,3 +37,36 @@ describe('roteamento de busca do aplicativo de mesa', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });
+
+import { base64ParaArrayBuffer, blobParaBase64, escolherPlanilhaSalvar, gravarPlanilhaLocal, lerPlanilhaLocal } from '../src/lib/desktop';
+
+describe('planilha local do aplicativo de mesa (fase 4)', () => {
+  it('base64 vai e volta sem perder bytes', async () => {
+    const blob = new Blob([new Uint8Array([0, 1, 2, 250, 251, 252])]);
+    const base64 = await blobParaBase64(blob);
+    expect([...new Uint8Array(base64ParaArrayBuffer(base64))]).toEqual([0, 1, 2, 250, 251, 252]);
+  });
+
+  it('grava pelo comando local com cópia de segurança pedida', async () => {
+    const invoke = vi.fn(async (comando: string) =>
+      comando === 'gravar_planilha_local' ? { caminho: 'C:/atas/minha.xlsx', backup: 'C:/atas/minha.xlsx.bak-1' } : null);
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } });
+    const resultado = await gravarPlanilhaLocal('C:/atas/minha.xlsx', new Blob(['planilha']));
+    expect(invoke).toHaveBeenCalledWith('gravar_planilha_local', expect.objectContaining({
+      caminho: 'C:/atas/minha.xlsx', criarBackup: true,
+    }));
+    expect(resultado.backup).toContain('.bak-');
+  });
+
+  it('cancelar o diálogo devolve null sem erro', async () => {
+    const invoke = vi.fn(async () => null);
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } });
+    await expect(escolherPlanilhaSalvar('atas.xlsx')).resolves.toBeNull();
+  });
+
+  it('arquivo bloqueado vira linguagem de agente com próximo passo', async () => {
+    const invoke = vi.fn(async () => { throw new Error('A planilha parece estar aberta no Excel. Feche o arquivo e tente de novo; nada foi alterado.'); });
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } });
+    await expect(lerPlanilhaLocal('C:/atas/minha.xlsx')).rejects.toThrow(/aberta no Excel[\s\S]*seleção continua intacta/);
+  });
+});

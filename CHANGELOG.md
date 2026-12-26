@@ -4,6 +4,11 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 
 ## [Não lançado]
 
+### Fase 4 — Planilha local Tauri (26/12/2026)
+- Núcleo Rust: diálogos nativos de abrir/salvar planilha (plugin dialog; capabilities mínimas `dialog:allow-open`/`dialog:allow-save`, sem acesso amplo ao disco), leitura da planilha indicada (limite de 20 MB) e escrita direta no caminho escolhido com cópia de segurança (`.bak-<carimbo>`), escrita atômica (temporário na mesma pasta + renomear) e detecção de arquivo aberto no Excel (trava `~$`) ou sem permissão, com erro em linguagem de agente e seleção intacta.
+- Interface: no aplicativo de mesa, botões "Salvar na minha planilha" e "Abrir planilha para atualizar" reaproveitando o mapeamento existente (abas Consumo/Permanente/Contratos, fórmulas de saldo, sem duplicar itens, atualização de coincidências); no navegador, exportar/importar cópia continua igual. Testes de roteamento/base64 com invoke simulado (129 testes).
+- Não compilado neste ambiente (sem toolchain Rust): diálogo nativo e escrita real só validados em máquina Windows/Linux com o aplicativo compilado.
+
 ### Fase 3 — Comandos locais Tauri (26/12/2026)
 - Núcleo Rust: `diagnostico` com presença real do índice, `buscar_local` sobre o SQLite FTS5 da fase 2 (sinônimos, filtros estruturados, paginação, mesmo formato da rota web) e `configuracao_local`; capabilities mínimas mantidas.
 - Interface: busca na base local roteada para o comando local dentro do aplicativo de mesa (`lib/desktop.buscarAtas`), com erro em linguagem de agente e rota web como reserva fora dele; testes de roteamento com invoke simulado (125 testes).
