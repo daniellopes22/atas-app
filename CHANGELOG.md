@@ -6,6 +6,17 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 
 > Alterações implementadas e testadas localmente após a `v0.1.1`; o código correspondente e o pacote portátil atualizado ainda não foram publicados no GitHub.
 
+### Auditoria e especificação (25/12/2026, local, não publicado)
+- Migração para aplicativo de mesa Tauri 2 aprovada por Daniel (Windows 10+ portátil sem admin, Linux Mint AppImage, planilha local, login Google/Microsoft opcional, atualização pelo GitHub Releases): fundação `src-tauri`, ponte `lib/desktop`, workflow de build e plano em `docs/MIGRACAO-TAURI.md`.
+- Base local CSV oficial (repositório de dados abertos, atualização semanal) com busca por especificação sem depender da API e fallback automático declarado; interface no Padrão Digital de Governo (gov.br DS); documentação de módulo em toda a biblioteca.
+- Itens 1 a 6 das APIs: comparação do preço da ata com a mediana de preços praticados do mesmo CATMAT/CATSER; pressão sobre o saldo (autorizadas, pendentes e empenhado); unidades gerenciadora/participantes com quantitativo por unidade; filtro de atas vencendo em 30/60/90 dias; busca de outras atas do mesmo fornecedor; objeto da ata e documentos no PNCP a partir do resultado.
+- Briefing registrado no README: alternativa à transparência do Contratos.gov.br, buscando direto nas APIs/dados abertos; especificação central é responder se o órgão permite adesão, qual o quantitativo remanescente e se há adesões autorizadas.
+- Busca ampla por descrição/especificação (todos os termos na descrição, varredura de várias páginas com aviso de parcialidade); PDM como agrupamento amplo e CATMAT/CATSER apenas como refinamento opcional, pois o mesmo material pode estar em vários códigos. Novos parâmetros oficiais: tipo de item, fornecedor, modalidade e número da compra; catálogo de códigos também para serviços (CATSER).
+- Correções de saldo/planilha: fórmula de saldo para adesão, limite por órgão com arredondamento consistente, `maximoAdesao` limitando o teto global, situação pendente/recusada não contada como aprovação, aceite/saldo oficiais preservados quando a lista de adesões falha, 404 sem unidade não confirma ausência, página repetida detectada, duplicidade considerando a UASG e atualização de coincidências completa.
+- Segurança: limite de corpo e de requisições nas rotas, mesma origem nas escritas, allowlist opcional de login (`AUTH_ALLOWED_EMAILS`/`AUTH_ALLOWED_EMAIL_DOMAINS`), refresh token não retido, CSP de produção sem `unsafe-eval`, erros externos genéricos e diagnóstico com cache.
+- Interface: filtro padrão "somente órgãos que permitem adesão", três respostas visíveis na lista/detalhes/planilha, marca e links PNCP/proposta por item, drawer não reabre sozinho, nova pesquisa volta à primeira página, acessibilidade de tabela/diálogos e páginas de erro/carregamento.
+- Dependências sem uso removidas, `next-auth` beta fixado na versão exata, ExcelJS fora do carregamento inicial, CI com permissão mínima e Dependabot.
+
 ### Alterado
 - Pesquisa prioriza itens cujo aceite de adesão foi informado pela unidade gerenciadora, com saldo do Portal consultado automaticamente e filtro opcional para mostrar os demais itens.
 - A consulta inicial de aceite e saldo é independente da lista detalhada de adesões; falhas e campos ausentes não são apresentados como saldo zero.
