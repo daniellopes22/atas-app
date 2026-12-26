@@ -11,6 +11,10 @@ import { fetchFornecedorContato } from '../src/lib/supplierData';
 import { POST as catalogo } from '../src/app/api/atas/catalogo/route';
 import { POST as empenhos } from '../src/app/api/atas/empenhos/route';
 
+vi.mock('../src/lib/csvBase', () => ({
+  buscarNaBaseCsv: vi.fn(async () => { throw new Error('Base local CSV indisponível no teste.'); }),
+}));
+
 const filters = {
   codigoPdm: '6661',
   esfera: ['F', 'E', 'M'] as Array<'F' | 'E' | 'M'>,
