@@ -6,11 +6,12 @@
 'use client';
 
 import { useState } from 'react';
+import { AdhesionBadge } from './AdhesionBadge';
 import { ARPItem, SelectedItems } from '@/types';
 import { convertToPncpAtaLink } from '@/lib/links';
 import { itemSelectionKey } from '@/lib/itemSelection';
 import { daysUntil } from '@/lib/referenceDate';
-import { ChevronDown, ChevronUp, Clock, XCircle, AlertCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 
 /** Propriedades de {@link AtaGroupedResults} */
 interface AtaGroupedResultsProps {
@@ -47,15 +48,8 @@ function groupByAta(items: ARPItem[]) {
  * Renderiza o badge semafórico de vigência/saldo do item (`Vencida`, `Esgotada`, `Saldo Reduzido`, `Disponível`).
  */
 function statusBadge(item: ARPItem, referenceDate: string, state?: 'loading' | 'done' | 'error') {
-  const days = daysUntil(item.dataVigenciaFinal, referenceDate);
-  const vencido = days !== null && days < 0;
-  const saldo = item.saldoAdesao;
-  if (vencido) return <span className="flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800"><XCircle className="w-3 h-3" /> Vencida</span>;
-  if (saldo?.statusValidacao === 'fallback_teto_legal' || saldo?.quantidadeAceitaCompleta === false) return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">Saldo não confirmado; revalidar</span>;
-  if (saldo?.indicador === 'esgotado') return <span className="flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800"><AlertCircle className="w-3 h-3" /> Esgotada</span>;
-  if (saldo?.indicador === 'reduzido') return <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900"><Clock className="w-3 h-3" /> Saldo Reduzido</span>;
-  if (saldo?.indicador === 'disponivel') return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-900">Saldo estimado: {saldo.saldoDisponivelOrgao}</span>;
-  return <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full text-xs">{state === 'loading' ? 'Consultando saldo...' : 'Saldo não confirmado'}</span>;
+  void referenceDate;
+  return <AdhesionBadge item={item} state={state} />;
 }
 
 /**
@@ -124,7 +118,7 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
           return (
             <div key={key} className="border-b border-slate-100 last:border-0">
               <div
-                className="flex w-full items-center justify-between bg-slate-50 px-4 py-3 transition-colors hover:bg-blue-50"
+                className="flex w-full flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-3 transition-colors hover:bg-blue-50"
               >
                 <button type="button" onClick={() => toggleAta(key)} aria-expanded={isExpanded} className="flex items-center gap-3 text-left">
                   <div className="h-8 w-1.5 rounded-full bg-blue-800" />
@@ -157,7 +151,7 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
               </div>
 
               {isExpanded && (
-                <div className="bg-white px-4 py-2">
+                <div className="overflow-x-auto bg-white px-4 py-2">
                   <table className="w-full text-sm divide-y divide-gray-100">
                     <thead>
                       <tr className="bg-slate-50">
@@ -182,7 +176,8 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
                             <td className="px-3 py-2 text-center">
                               <input
                                 type="checkbox"
-                                checked={isSelected}
+                                aria-label={`Selecionar item ${item.numeroItemAta} da ata ${item.numeroAta}`}
+                                checked={Boolean(isSelected)}
                                 onChange={(e) => toggleItem(key, itemKey, e.target.checked)}
                                 className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                               />
