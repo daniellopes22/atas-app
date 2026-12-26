@@ -1,3 +1,7 @@
+/**
+ * @module lib/uasgUf
+ * UF da unidade gerenciadora a partir do cadastro de UASGs.
+ */
 import { z } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRequestLimiter } from './requestLimiter';
