@@ -1,0 +1,72 @@
+# Migração para aplicativo de mesa (Tauri 2)
+
+Decisão de Daniel em 25/12/2026. Este documento é o plano e o critério de
+aceite da migração; o estado de cada fase é atualizado aqui e no CHANGELOG.
+
+## Proposta aprovada
+
+- **Nada hospedado pelo autor.** Tudo roda localmente na máquina do usuário.
+- **Windows 10 ou superior**: executável portátil, sem instalação e sem
+  privilégio administrativo (WebView2 do sistema).
+- **Linux Mint mais recente**: AppImage portátil, sem instalação e sem admin.
+- **Planilha local** criada ou aberta para edição no caminho indicado pelo
+  usuário (`.xlsx`/`.ods`), com cópia de segurança antes de editar.
+- **Login Google ou Microsoft opcional**, só para criar/editar planilha no
+  Google Sheets ou no Excel Online (OAuth PKCE pelo navegador do sistema,
+  token no cofre do sistema operacional). Sem login, tudo funciona local.
+- **Atualização do aplicativo pelo GitHub Releases**, verificada a cada
+  abertura, sempre com aceite do usuário e verificação de assinatura.
+- **Dados**: base CSV oficial semanal do repositório de dados abertos,
+  importada para índice local SQLite com busca textual (FTS5) e sinônimos;
+  API ao vivo para saldo/adesões, com contingência declarada e data da
+  última atualização da base.
+- **Interface** no Padrão Digital de Governo (gov.br DS) e linguagem simples:
+  nenhuma falha vira tela técnica.
+
+## Arquitetura alvo
+
+```text
+Interface React (reaproveitada)  ── comandos locais ──  Núcleo Tauri (Rust)
+  busca, detalhes, seleção                               ├─ SQLite FTS5 (base CSV)
+  planilhas (regras reaproveitadas)                      ├─ arquivos no caminho do usuário
+                                                         ├─ OAuth PKCE Google/Microsoft
+                                                         └─ atualizador (GitHub Releases)
+Fontes oficiais: API de dados abertos · repositório CSV · PNCP · Sheets/Graph
+```
+
+## Fases
+
+1. **Fundação** (esta entrega): esqueleto `src-tauri`, ponte de detecção de
+   ambiente na interface, workflow de build Windows/Linux e este plano.
+2. **Índice SQLite**: importação da base CSV para FTS5 com sinônimos,
+   substituindo a varredura do CSV a cada pesquisa.
+3. **Comandos locais**: busca, saldo/adesões, preço praticado, unidades e
+   objeto migrados das rotas do servidor para comandos Tauri.
+4. **Planilha local**: diálogos nativos de abrir/salvar, detecção de arquivo
+   bloqueado e cópia de segurança.
+5. **Login opcional**: OAuth PKCE Google/Microsoft e escrita em
+   Sheets/Excel Online a partir da máquina do usuário.
+6. **Distribuição**: release portátil Windows + AppImage, atualizador
+   assinado, aplicação à SignPath Foundation (assinatura gratuita para
+   código aberto) e bateria de testes nas plataformas-alvo.
+
+## Critérios de aceite
+
+- Abre no Windows 10+ e no Linux Mint atual sem instalar e sem admin.
+- Pesquisa por especificação funciona sem a API (base local) e declara a
+  contingência com a data da última atualização da base.
+- Cria e edita planilha no caminho escolhido; arquivo bloqueado ou sem
+  permissão gera mensagem simples, sem perda da seleção.
+- Sem login, nenhuma função local é bloqueada.
+- Atualização oferecida na abertura, aplicada só com aceite e assinatura
+  verificada; falha de atualização mantém a versão anterior funcionando.
+- Testes automatizados verdes e documentação atualizada a cada fase.
+
+## Riscos conhecidos
+
+- SmartScreen até a assinatura/reputação (SignPath Foundation).
+- WebView2 ausente em Windows 10 muito antigo; WebKitGTK/FUSE no Linux.
+- Proxy/firewall de órgão bloqueando GitHub ou fontes oficiais: o
+  aplicativo degrada para cache/base local e declara cada fonte.
+- Consentimento institucional pode barrar o login Google/Microsoft: o
+  caminho local é a alternativa equivalente.
