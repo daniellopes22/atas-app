@@ -161,6 +161,7 @@ export function SearchForm({ onSearch, isLoading, referenceDate, initialFilters 
             placeholder="Ex: 382959"
             className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-800"
           />
+          <p className="mt-1 text-xs text-slate-500">Não sabe o código? <a href="https://catalogo.compras.gov.br/cnbs-web/busca" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">Buscar CATMAT/CATSER no catálogo oficial</a> ou use “Encontrar códigos para esta descrição” acima.</p>
         </div>}
 
       {showAdvanced && <>

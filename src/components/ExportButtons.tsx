@@ -11,6 +11,9 @@ import { mapToConsumoRow, mapToPermanenteRow, mapToContratoRow } from '@/lib/she
 import { downloadBlob as downloadExcel } from '@/lib/download';
 import { Download, Clipboard, Check, Loader2, AlertCircle, FileSpreadsheet, X, ChevronDown } from 'lucide-react';
 import ExistingSpreadsheetUpdate from './ExistingSpreadsheetUpdate';
+import { useToast } from './Toast';
+import { useFocusTrap } from './useFocusTrap';
+import { useRef } from 'react';
 
 /** Propriedades de {@link ExportButtons} */
 interface ExportButtonsProps {
@@ -51,14 +54,21 @@ export default function ExportButtons({
   const [copyStatus, setCopyStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [writeStatus, setWriteStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [downloadStatus, setDownloadStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [copyRowOpen, setCopyRowOpen] = useState(false);
+  const [copyRow, setCopyRow] = useState('');
+  const [copyRowError, setCopyRowError] = useState('');
+  const copyDialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(copyDialogRef, copyRowOpen);
+  const { showToast } = useToast();
 
   const handleCopy = async () => {
     try {
-      const requestedRow = window.prompt('Em qual linha da planilha você vai colar os itens? Informe o número da primeira linha vazia.');
-      if (requestedRow === null) return;
+      const requestedRow = copyRow;
       if (!/^[3-9]\d*$|^1\d+$|^2\d+$/.test(requestedRow.trim())) {
-        throw new Error('Informe um número de linha válido, a partir da linha 3.');
+        setCopyRowError('Informe um número de linha válido, a partir da linha 3. Nada foi copiado ainda.');
+        return;
       }
+      setCopyRowError('');
       const firstRow = Number(requestedRow);
       if (!Number.isSafeInteger(firstRow)) throw new Error('Número de linha inválido.');
       const rows = sheetType === 'consumo'
@@ -79,10 +89,12 @@ export default function ExportButtons({
       
       const tabText = dataLines.join('\n');
       await navigator.clipboard.writeText(tabText);
+      setCopyRowOpen(false);
+      showToast('success', 'Itens copiados. Cole na planilha com Ctrl+V a partir da linha informada.');
       setCopyStatus('success');
       setTimeout(() => setCopyStatus('idle'), 3000);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Não foi possível copiar os itens.');
+      showToast('error', `Não foi possível copiar os itens. Sua seleção continua intacta; tente de novo ou baixe o arquivo. ${error instanceof Error ? error.message : ''}`.trim(), 8000);
       setCopyStatus('error');
       setTimeout(() => setCopyStatus('idle'), 3000);
     }
@@ -109,7 +121,7 @@ export default function ExportButtons({
       setDownloadStatus('success');
       setTimeout(() => setDownloadStatus('idle'), 3000);
     } catch (error) {
-      alert(error instanceof Error ? `Não foi possível gerar o Excel: ${error.message}` : 'Não foi possível gerar o Excel.');
+      showToast('error', `Não foi possível gerar o Excel. Sua seleção continua intacta; tente de novo ou copie para colar. ${error instanceof Error ? error.message : ''}`.trim(), 8000);
       setDownloadStatus('error');
       setTimeout(() => setDownloadStatus('idle'), 3000);
     }
@@ -124,7 +136,7 @@ export default function ExportButtons({
       setDownloadStatus('success');
       setTimeout(() => setDownloadStatus('idle'), 3000);
     } catch (error) {
-      alert(error instanceof Error ? `Não foi possível gerar a planilha ODS: ${error.message}` : 'Não foi possível gerar a planilha ODS.');
+      showToast('error', `Não foi possível gerar a planilha ODS. Sua seleção continua intacta; tente o Excel ou copie para colar. ${error instanceof Error ? error.message : ''}`.trim(), 8000);
       setDownloadStatus('error');
       setTimeout(() => setDownloadStatus('idle'), 3000);
     }
@@ -135,7 +147,8 @@ export default function ExportButtons({
   if (selectedCount === 0) {
     return (
       <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
-        <p>Selecione itens na pesquisa ou importe uma planilha existente para começar a cesta.</p>
+        <p className="font-medium text-slate-900">Sua seleção está vazia.</p>
+        <p className="mt-1">Pesquise pela descrição acima, confira quem permite adesão e quanto resta, e marque os itens de interesse. Ou importe uma planilha existente para começar a cesta.</p>
         <label className="mt-3 inline-flex items-center gap-2">
           Aba da planilha
           <select value={sheetType} onChange={(event) => onSheetTypeChange(event.target.value as SheetType)} className="rounded-lg border px-3 py-2">
@@ -199,7 +212,7 @@ export default function ExportButtons({
           </div>
         </details>
         <button
-          onClick={handleCopy}
+          onClick={() => { setCopyRowError(''); setCopyRowOpen(true); }}
           disabled={copyStatus === 'loading'}
           className="flex items-center gap-2 px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           title="Copiar dados tabulados para colar no Sheets/Excel (Ctrl+V)"
@@ -223,6 +236,21 @@ export default function ExportButtons({
         </button>
       </div>
       <ExistingSpreadsheetUpdate items={selectedItems} sheetType={sheetType} onImportItems={onImportItems} />
+      {!isConnected && <p className="w-full text-xs text-slate-600">Nenhuma planilha online conectada. Você pode baixar o arquivo ou copiar para colar agora; para incluir direto na planilha, use “Conectar planilha online”.</p>}
+      {copyRowOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setCopyRowOpen(false)}>
+          <div ref={copyDialogRef} role="dialog" aria-modal="true" aria-labelledby="copiar-linha-titulo" className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl" onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setCopyRowOpen(false); }}>
+            <h2 id="copiar-linha-titulo" className="text-lg font-semibold text-slate-900">Copiar para colar na planilha</h2>
+            <label className="mt-3 block text-sm text-slate-700" htmlFor="linha-colagem">Em qual linha você vai colar os itens? Informe o número da primeira linha vazia.</label>
+            <input id="linha-colagem" inputMode="numeric" autoFocus value={copyRow} onChange={event => setCopyRow(event.target.value.replace(/\D/g, ''))} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="Ex.: 3" />
+            {copyRowError && <p role="alert" className="mt-2 text-sm text-rose-700">{copyRowError}</p>}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setCopyRowOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancelar</button>
+              <button type="button" onClick={() => void handleCopy()} className="rounded-lg bg-blue-800 px-4 py-2 text-sm font-medium text-white hover:bg-blue-900">Copiar itens</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

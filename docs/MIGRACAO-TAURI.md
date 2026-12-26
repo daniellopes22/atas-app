@@ -3,6 +3,10 @@
 Decisão de Daniel em 25/12/2026. Este documento é o plano e o critério de
 aceite da migração; o estado de cada fase é atualizado aqui e no CHANGELOG.
 
+> Estado em 26/12/2026: somente a fase 1 (fundação) foi criada; o aplicativo
+> Tauri ainda não foi compilado nas plataformas-alvo e as fases 2 a 6 não
+> foram implementadas.
+
 ## Proposta aprovada
 
 - **Nada hospedado pelo autor.** Tudo roda localmente na máquina do usuário.

@@ -45,4 +45,4 @@ O código relacionado está em `src/lib/adesoes.ts`, `src/lib/saldoAdesao.ts`, `
 
 Em 4 de dezembro de 2026, a consulta pública da unidade gerenciadora para a ata `00008/2025`, UASG `200342`, item `00005`, retornou `aceitaAdesao: true` e `saldoAdesoes: 13584`. É uma amostra pontual, sujeita a alteração, e não uma reserva ou garantia de autorização.
 
-Na versão local, passaram 110 testes automatizados, verificação TypeScript, lint dos arquivos alterados e build de produção. A interface foi exercitada com respostas simuladas para aceite confirmado, saldo positivo, zero, saldo ausente, aceite negativo e não confirmado. O pacote Windows local foi gerado e seu iniciador verificado. Isso não valida a escrita em contas reais do Google Sheets ou Excel Online.
+Na versão local em 26/12/2026, passaram 120 testes automatizados, verificação TypeScript, lint e build de produção. A interface foi exercitada com respostas simuladas para aceite confirmado, saldo positivo, zero, saldo ausente, aceite negativo e não confirmado. O pacote Windows local foi gerado e seu iniciador verificado. Isso não valida a escrita em contas reais do Google Sheets ou Excel Online.

@@ -5,7 +5,8 @@
  */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useFocusTrap } from './useFocusTrap';
 import { useSession } from 'next-auth/react';
 import { FileSpreadsheet, Loader2, X, CheckCircle } from 'lucide-react';
 
@@ -36,6 +37,8 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
   const [newSheetTitle, setNewSheetTitle] = useState(`Controle de Atas - ${new Date().getFullYear()}`);
 
   const normalizedProvider: 'google' | 'microsoft' = provider === 'google' ? 'google' : 'microsoft';
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, !isLoading);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -92,7 +95,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
   if (isLoading) {
     return (
       <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-        <div className="bg-white rounded-xl p-8 text-center">
+        <div role="dialog" aria-modal="true" aria-label="Carregando planilhas" className="bg-white rounded-xl p-8 text-center">
           <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600 mb-4" />
           <p className="text-gray-600">Carregando planilhas...</p>
         </div>
@@ -102,7 +105,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" aria-label="Selecionar planilha" className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Selecionar planilha" className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b">
           <h2 className="text-lg font-semibold text-gray-900">

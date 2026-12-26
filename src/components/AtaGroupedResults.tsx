@@ -10,7 +10,7 @@ import { AdhesionBadge } from './AdhesionBadge';
 import { ARPItem, SelectedItems } from '@/types';
 import { convertToPncpAtaLink } from '@/lib/links';
 import { itemSelectionKey } from '@/lib/itemSelection';
-import { daysUntil } from '@/lib/referenceDate';
+import { urgenciaVigencia } from '@/lib/vigenciaUrgencia';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 /** Propriedades de {@link AtaGroupedResults} */
@@ -170,7 +170,7 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
                       {ataItems.map((item) => {
                         const itemKey = itemSelectionKey(item);
                         const isSelected = selectedItems[itemKey];
-                        const daysLeft = daysUntil(item.dataVigenciaFinal, referenceDate);
+                        const urgencia = urgenciaVigencia(item.dataVigenciaFinal, referenceDate);
                         return (
                           <tr key={itemKey} className={`${isSelected ? 'bg-blue-50' : ''} hover:bg-slate-50`}>
                             <td className="px-3 py-2 text-center">
@@ -193,9 +193,7 @@ export default function AtaGroupedResults({ items, selectedItems, onSelectionCha
                             </td>
                             <td className="px-3 py-2 text-xs tabular-nums">{item.quantidadeAta}</td>
                             <td className="px-3 py-2 text-xs tabular-nums">
-                              <span className={`font-medium tabular-nums ${daysLeft === null ? 'text-slate-700' : daysLeft > 90 ? 'text-emerald-700' : daysLeft >= 30 ? 'text-amber-700' : 'text-rose-700'}`}>
-                                {daysLeft === null ? 'Não informada' : daysLeft < 0 ? 'Vencida' : `${daysLeft} dias`}
-                              </span>
+                              <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${urgencia.classes}`}>{urgencia.rotulo}</span>
                             </td>
                             <td className="px-3 py-2 text-xs">
                               {item.valorUnitarioAta.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}

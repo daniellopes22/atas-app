@@ -14,6 +14,7 @@ import { Copy, ExternalLink, X } from 'lucide-react';
 import RegularidadePanel from './RegularidadePanel';
 import { saldoAdesaoSchema } from '@/lib/validation';
 import { itemSelectionKey } from '@/lib/itemSelection';
+import { useFocusTrap } from './useFocusTrap';
 
 /** Propriedades de {@link ItemDetailsDrawer} */
 interface ItemDetailsDrawerProps {
@@ -63,6 +64,8 @@ function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, 
   const [loadingContato, setLoadingContato] = useState(false);
   const [loadingSaldo, setLoadingSaldo] = useState(false);
   const saldoController = useRef<AbortController | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
   const [contactError, setContactError] = useState('');
   const [saldoError, setSaldoError] = useState('');
   const [empenhos, setEmpenhos] = useState<Array<{ unidade?: string | null; tipo?: string | null; quantidadeEmpenhada?: number | null; saldoEmpenho?: number | null }> | null>(null);
@@ -210,7 +213,7 @@ function ItemDetailsContent({ item, onClose, onUpdate, brandStatus, brandError, 
     } finally { setLoadingEmpenhos(false); }
   };
 
-  return <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Detalhes do item" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
+  return <div ref={dialogRef} className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Detalhes do item" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
     <button aria-label="Fechar detalhes" tabIndex={-1} className="absolute inset-0 bg-slate-950/40" onClick={onClose} />
     <aside className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-2xl">
       <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-6 py-4">

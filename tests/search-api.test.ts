@@ -168,7 +168,7 @@ describe('pesquisa no Portal de Compras', () => {
     const result = await fetchARPItems({ ...filters, esfera: ['F'] }, { local: true });
     expect(result.items.map(item => item.descricaoItem)).toEqual(['federal']);
     expect(result.esferaNaoConfirmada).toBe(1);
-    expect(get.mock.calls[0][1]?.timeout).toBe(0);
+    expect(axios.get.mock.calls[0][1].timeout).toBe(55000);
   });
 
   it('aplica validade final à página e calcula paginação com o tamanho solicitado', async () => {

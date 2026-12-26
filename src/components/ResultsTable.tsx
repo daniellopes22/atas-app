@@ -11,7 +11,7 @@ import { useState, useMemo } from 'react';
 import { ARPItem, SheetType, SelectedItems } from '@/types';
 import { convertToPncpAtaLink, enrichWithPncpLinks } from '@/lib/links';
 import { itemSelectionKey } from '@/lib/itemSelection';
-import { daysUntil } from '@/lib/referenceDate';
+import { urgenciaVigencia } from '@/lib/vigenciaUrgencia';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 /** Propriedades de {@link ResultsTable} */
@@ -188,12 +188,25 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
               const itemKey = itemSelectionKey(item);
               const isSelected = Boolean(selectedItems[itemKey]);
               const linkAta = convertToPncpAtaLink(item.numeroControlePncpAta);
-              const daysLeft = daysUntil(item.dataVigenciaFinal, referenceDate);
+              const urgencia = urgenciaVigencia(item.dataVigenciaFinal, referenceDate);
 
               return (
                 <React.Fragment key={itemKey}>
                   <tr
-                    className={`${isSelected ? 'bg-blue-50' : index % 2 === 0 ? 'bg-white' : 'bg-slate-50'} transition-colors hover:bg-blue-50`}
+                    tabIndex={0}
+                    aria-selected={isSelected}
+                    aria-label={`Item ${item.numeroItemAta} da ata ${item.numeroAta}. Pressione Enter para ${isSelected ? 'remover da' : 'adicionar à'} seleção.`}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleRowSelect(itemKey, !isSelected); }
+                      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        const rows = Array.from(e.currentTarget.closest('tbody')?.querySelectorAll<HTMLElement>('tr[tabindex="0"]') || []);
+                        const next = rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)];
+                        next?.focus();
+                      }
+                    }}
+                    className={`${isSelected ? 'bg-blue-50' : index % 2 === 0 ? 'bg-white' : 'bg-slate-50'} transition-colors hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-800`}
                     onClick={(e) => {
                       const target = e.target as HTMLElement;
                       if (target.closest('input, a, button') || window.getSelection()?.toString()) return;
@@ -242,7 +255,7 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
                             </span>
                           </div>
                         ) : col.key === 'dataVigenciaFinal' ? (
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${daysLeft === null ? 'bg-slate-100 text-slate-700' : daysLeft > 90 ? 'bg-emerald-100 text-emerald-900' : daysLeft >= 30 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-800'}`}>{daysLeft === null ? 'Não informada' : daysLeft < 0 ? 'Vencida' : `${daysLeft} dias`}</span>
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${urgencia.classes}`}>{urgencia.rotulo}</span>
                         ) : col.key === 'numeroItemAta' && !item.numeroItem ? (
                           'Não informado'
                         ) : col.key === 'marcaModelo' && !item.marcaModelo ? (

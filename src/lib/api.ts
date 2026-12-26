@@ -120,7 +120,7 @@ export interface RawARPItem {
  * Consulta itens de Atas de Registro de Preços na API pública do Compras.gov.br.
  *
  * @description Executa requisição GET em `2_consultarARPItem` com tamanho de página selecionado.
- * Na versão web o timeout é de 55s; na versão local, aguarda a resposta ou cancelamento.
+ * Timeout de 55s por página também no modo local: sem teto, a contingência pela base CSV nunca entrava quando a API travava (evidência em 26/12/2026, busca sem resposta por 4 min).
  * Após o mapeamento para `ARPItem`,
  * aplica refinamento client-side para `palavraChave` e `apenasVigentesHoje`.
  *
@@ -180,7 +180,7 @@ export async function fetchARPItems(filters: SearchFilters, options: { local?: b
     params.append('pagina', String(page));
     params.append('tamanhoPagina', String(size));
     const response = await axios.get<APIResponse>(`${API_BASE}?${params.toString()}`, {
-      timeout: options.local ? 0 : SEARCH_TIMEOUT_MS,
+      timeout: SEARCH_TIMEOUT_MS,
       signal: options.signal,
       headers: { 'Accept': 'application/json' },
     });

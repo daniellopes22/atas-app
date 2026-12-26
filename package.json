@@ -1,6 +1,7 @@
 {
   "name": "atas-app",
   "version": "0.1.1",
+  "description": "Pesquisa de Atas de Registro de Preços para adesão (carona): descrição/especificação primeiro, aceite, quantitativo remanescente e adesões autorizadas direto das fontes oficiais, com base local CSV de contingência e exportação para planilhas.",
   "private": true,
   "license": "GPL-3.0-or-later",
   "engines": {

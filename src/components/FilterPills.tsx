@@ -26,7 +26,7 @@ export function FilterPills({ filters, onChange }: FilterPillsProps) {
       <label className="text-sm font-medium text-slate-700">
         Filtrar por marca ou órgão
         <input value={filters.text} onChange={event => onChange({ ...filters, text: event.target.value })} className="mt-1 block rounded-lg border border-slate-300 px-3 py-2 text-slate-900 focus:ring-2 focus:ring-blue-800" />
-        <span className="mt-1 block text-xs text-slate-500">Apenas itens da página com marca identificada ou órgão correspondente.</span>
+        
       </label>
       <button type="button" aria-pressed={filters.onlyAcceptsAdhesion} onClick={() => onChange({ ...filters, onlyAcceptsAdhesion: !filters.onlyAcceptsAdhesion })} className={`rounded-full border px-3 py-2 text-sm ${filters.onlyAcceptsAdhesion ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-300 text-slate-700'}`}>
         Somente órgãos que permitem adesão
@@ -50,7 +50,7 @@ export function FilterPills({ filters, onChange }: FilterPillsProps) {
           <option value={0}>Qualquer prazo</option><option value={30}>30 dias</option><option value={60}>60 dias</option><option value={90}>90 dias</option>
         </select>
       </label>
-      {(filters.onlyAcceptsAdhesion || filters.onlyAvailable) && <p className="w-full text-xs text-slate-600">Aceite e quantitativo remanescente são consultados automaticamente item a item; enquanto a consulta não termina, o item fica fora destes filtros. Desative para ver também os não confirmados.</p>}
+      {(filters.onlyAcceptsAdhesion || filters.onlyAvailable) && <p className="w-full text-xs text-slate-600">Itens ainda em consulta aparecem como “consultando…” e só saem destes filtros quando a fonte confirma que não permitem adesão ou não têm quantitativo.</p>}
     </div>
   );
 }

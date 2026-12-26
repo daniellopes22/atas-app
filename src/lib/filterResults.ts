@@ -4,6 +4,7 @@
  */
 import { ARPItem } from '@/types';
 import { daysUntil } from '@/lib/referenceDate';
+import { itemSelectionKey } from '@/lib/itemSelection';
 
 export interface ResultFilters {
   text: string;
@@ -19,11 +20,17 @@ export const initialResultFilters: ResultFilters = {
   text: '', onlyAcceptsAdhesion: true, onlyAvailable: false, over60Days: false, sort: 'price',
 };
 
-export function filterResults(items: ARPItem[], filters: ResultFilters, referenceDate: string): ARPItem[] {
+/** Chaves de itens cuja consulta de aceite/saldo ainda está em andamento. */
+export type PendingBalanceKeys = ReadonlySet<string>;
+
+export function filterResults(items: ARPItem[], filters: ResultFilters, referenceDate: string, pendingBalanceKeys?: PendingBalanceKeys): ARPItem[] {
   const search = filters.text.trim().toLocaleLowerCase('pt-BR');
   const result = items.filter(item => {
-    if (filters.onlyAcceptsAdhesion && item.saldoAdesao?.aceitaAdesao !== true) return false;
-    if (filters.onlyAvailable && !(item.saldoAdesao && item.saldoAdesao.aceitaAdesao !== false && item.saldoAdesao.statusValidacao !== 'fallback_teto_legal' && item.saldoAdesao.quantidadeAceitaCompleta !== false && item.saldoAdesao.saldoDisponivelOrgao > 0)) return false;
+    // Item ainda em consulta fica visível como "consultando…": não some sem
+    // explicação e não é tratado como permissão nem como saldo zero.
+    const pending = !item.saldoAdesao && (pendingBalanceKeys?.has(itemSelectionKey(item)) ?? false);
+    if (filters.onlyAcceptsAdhesion && !pending && item.saldoAdesao?.aceitaAdesao !== true) return false;
+    if (filters.onlyAvailable && !pending && !(item.saldoAdesao && item.saldoAdesao.aceitaAdesao !== false && item.saldoAdesao.statusValidacao !== 'fallback_teto_legal' && item.saldoAdesao.quantidadeAceitaCompleta !== false && item.saldoAdesao.saldoDisponivelOrgao > 0)) return false;
     const minimumDays = filters.minDays || (filters.over60Days ? 60 : 0);
     if (minimumDays > 0) {
       const days = daysUntil(item.dataVigenciaFinal, referenceDate);

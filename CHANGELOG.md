@@ -17,6 +17,18 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 - Interface: filtro padrão "somente órgãos que permitem adesão", três respostas visíveis na lista/detalhes/planilha, marca e links PNCP/proposta por item, drawer não reabre sozinho, nova pesquisa volta à primeira página, acessibilidade de tabela/diálogos e páginas de erro/carregamento.
 - Dependências sem uso removidas, `next-auth` beta fixado na versão exata, ExcelJS fora do carregamento inicial, CI com permissão mínima e Dependabot.
 
+### Descrição do aplicativo (26/12/2026, local, não publicado)
+- Descrição atualizada em README, `package.json`, metadados da página e docs, refletindo briefing, especificação, princípio, base CSV com contingência, CEIS/CNEP sem chave, cadastro no SICAF, busca simplificada, melhorias de experiência e fundação Tauri com fases pendentes declaradas.
+- Licença conferida: arquivo `LICENSE` com o texto da GPLv3, consistente com `GPL-3.0-or-later` declarado no `package.json` e no README.
+
+### Experiência do agente (26/12/2026, local, não publicado)
+- Primeira abertura guiada em quatro passos (dispensável, lembrada localmente); estados vazios com próximos passos acionáveis, incluindo troca “computador” → “microcomputador”.
+- Progresso da consulta de aceite/saldo (“X de Y” com barra); itens em consulta permanecem visíveis como “consultando…”, sem virar permissão nem saldo zero.
+- `alert`/`confirm`/`prompt` substituídos por toasts e diálogos do aplicativo, com frase simples, o que continua funcionando e próximo passo.
+- Barra fixa da seleção com quantidade, total estimado pelas quantidades informadas e comparação lado a lado (preço, remanescente quando consultado, validade, marca).
+- Buscas salvas com nome e histórico local (reabrir com um clique, excluir); urgência visual e textual da vigência (crítico até 30 dias, atenção até 60).
+- Acessibilidade: armadilha e retorno de foco nos diálogos, navegação por teclado nas linhas da tabela (Enter/Espaço e setas) e `aria-live` no progresso e nos toasts.
+
 ### Alterado
 - Pesquisa prioriza itens cujo aceite de adesão foi informado pela unidade gerenciadora, com saldo do Portal consultado automaticamente e filtro opcional para mostrar os demais itens.
 - A consulta inicial de aceite e saldo é independente da lista detalhada de adesões; falhas e campos ausentes não são apresentados como saldo zero.

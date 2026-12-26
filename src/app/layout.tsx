@@ -4,8 +4,8 @@ import { ToastProvider } from '@/components/Toast';
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Pesquisa de Atas RP - Compras.gov.br",
-  description: "Consulta de Atas de Registro de Preços com integração ao Google Sheets e Excel Online",
+  title: "Atas app — Pesquisa de Atas de Registro de Preços para adesão",
+  description: "Encontre itens de Atas de Registro de Preços passíveis de adesão: quem permite, quanto resta e se já há adesões autorizadas, direto das fontes oficiais, com base local de contingência e exportação para planilhas.",
 };
 
 // Force dynamic rendering for all pages
