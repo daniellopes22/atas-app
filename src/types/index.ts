@@ -137,6 +137,8 @@ export interface ARPItem {
   contatoFornecedor?: FornecedorContato;
   /** Saldo de adesão/carona calculado conforme Lei 14.133/2021 */
   saldoAdesao?: SaldoAdesao;
+  /** Aceite de adesão informado pela base CSV oficial, quando a API não foi consultada. */
+  aceitaAdesaoFonte?: boolean;
   /** Quantidade que o órgão pretende solicitar; mantida separada do saldo disponível. */
   quantidadeDesejadaAdesao?: number;
   /** Limite informado a partir de extrato atualizado, usado apenas para comparação. */
@@ -211,6 +213,7 @@ export interface SaldoAdesao {
   disponivelParaOrgao?: number;
   disponivelConsiderandoPendentes?: number;
   saldoGlobalInformadoPortal?: number;
+  aceitaAdesao?: boolean;
   limiteQueRestringe?: 'global' | 'individual' | 'portal';
   uasgProprioOrgao?: string;
   limiteAdesaoInformado?: number;
@@ -244,6 +247,10 @@ export interface SearchFilters {
   codigoUnidadeGerenciadoraFiltro?: string;
   /** Palavra-chave para busca textual na descrição/marca (aplicado localmente) */
   palavraChave?: string;
+  tipoItem?: string;
+  niFornecedor?: string;
+  codigoModalidadeCompra?: string;
+  numeroCompra?: string;
   uf?: string;
   /** Esfera de governo: Federal (F), Estadual (E), Municipal (M), Todas (T) */
   esfera: Array<'F' | 'E' | 'M'>;
@@ -256,6 +263,8 @@ export interface SearchFilters {
   dataVigenciaFinalMax?: string;
   /** Se true, filtra apenas atas com dataVigenciaFinal >= hoje (aplicado localmente) */
   apenasVigentesHoje: boolean;
+  /** Fonte da pesquisa: API ao vivo ou base local CSV oficial. */
+  fonte?: 'api' | 'base-csv';
   pagina?: number;
   tamanhoPagina?: number;
 }

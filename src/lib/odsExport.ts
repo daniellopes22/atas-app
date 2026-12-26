@@ -1,3 +1,7 @@
+/**
+ * @module lib/odsExport
+ * Exportação da seleção para LibreOffice (.ods).
+ */
 import JSZip from 'jszip';
 import type { ARPItem, SheetType } from '@/types';
 import { getSheetMapper, rowsToSheetValues } from './sheetMapping';
@@ -18,7 +22,7 @@ function cellXml(value: unknown, dateCell: boolean): string {
       .replace(/\b(\$?[A-Z]{1,3}\$?\d+)\b/g, '[.$1]')
       .replace(/,/g, ';');
     const formula = escapeXml(`of:${openFormula}`);
-    return `<table:table-cell table:formula="${formula}" office:value-type="float" office:value="0"/>`;
+    return `<table:table-cell table:formula="${formula}" office:value-type="float"/>`;
   }
   if (dateCell && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const date = new Date(`${value}T00:00:00Z`);

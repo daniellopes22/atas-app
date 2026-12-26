@@ -1,3 +1,7 @@
+/**
+ * @module lib/supplierData
+ * Contato e dados cadastrais do fornecedor (BrasilAPI).
+ */
 import type { FornecedorContato } from '@/types';
 import { createRequestLimiter } from './requestLimiter';
 import { readPersistentCache, writePersistentCache } from './persistentCache';
@@ -45,7 +49,7 @@ async function getJson(url: string): Promise<unknown> {
   });
 }
 
-async function loadContact(cnpj: string): Promise<FornecedorContato | null> {
+async function loadContact(cnpj: string): Promise<{ contato: FornecedorContato | null; completo: boolean }> {
   const brasilSource = async (): Promise<FornecedorContato | null> => {
     const data = record(await getJson(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`));
     if (!data || String(data.cnpj ?? '').replace(/\D/g, '') !== cnpj) throw new Error('CNPJ divergente na BrasilAPI.');
@@ -78,8 +82,8 @@ async function loadContact(cnpj: string): Promise<FornecedorContato | null> {
   if (comprasResult.status === 'rejected') console.error('Erro ao consultar fornecedor no Compras.gov.br:', comprasResult.reason);
   const brasilContato = brasilResult.status === 'fulfilled' ? brasilResult.value : null;
   const comprasContato = comprasResult.status === 'fulfilled' ? comprasResult.value : null;
-  if (!brasilContato && !comprasContato) return null;
-  return {
+  if (!brasilContato && !comprasContato) return { contato: null, completo: false };
+  const contato = {
     cnpj,
     razaoSocial: brasilContato?.razaoSocial || comprasContato?.razaoSocial || '',
     email: brasilContato?.email || comprasContato?.email || '',
@@ -87,6 +91,8 @@ async function loadContact(cnpj: string): Promise<FornecedorContato | null> {
     porteEmpresaNome: comprasContato?.porteEmpresaNome,
     naturezaJuridica: comprasContato?.naturezaJuridica,
   };
+  const completo = brasilResult.status === 'fulfilled' && comprasResult.status === 'fulfilled';
+  return { contato: contato.razaoSocial || contato.email || contato.telefone ? contato : null, completo };
 }
 
 export async function fetchFornecedorContatoWithCache(
@@ -101,8 +107,8 @@ export async function fetchFornecedorContatoWithCache(
   const pending = inFlight.get(cnpj);
   if (pending) return { contato: await pending, cacheStatus: 'HIT' };
 
-  const request = loadContact(cnpj).then(async contato => {
-    if (contato) await writePersistentCache('fornecedores', cnpj, contato, supplierCacheTtlMs);
+  const request = loadContact(cnpj).then(async ({ contato, completo }) => {
+    if (contato && completo) await writePersistentCache('fornecedores', cnpj, contato, supplierCacheTtlMs);
     return contato;
   }).finally(() => inFlight.delete(cnpj));
   inFlight.set(cnpj, request);

@@ -1,3 +1,7 @@
+/**
+ * @module lib/authSecret
+ * Segredo de autenticação do NextAuth e sua validação em produção.
+ */
 import { randomBytes } from 'node:crypto';
 
 let temporarySecret: string | undefined;

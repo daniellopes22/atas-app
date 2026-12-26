@@ -1,3 +1,7 @@
+/**
+ * @module lib/persistentCache
+ * Cache persistente em disco com TTL para respostas das fontes oficiais.
+ */
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -12,7 +16,7 @@ interface CacheEntry<T> {
 const memory = new Map<string, CacheEntry<unknown>>();
 const maxMemoryEntries = 1000;
 
-function cacheRoot(): string {
+export function appCacheRoot(): string {
   const root = process.env.LOCALAPPDATA || process.env.TEMP || tmpdir();
   return join(root, 'atas-app', 'cache');
 }
@@ -20,7 +24,7 @@ function cacheRoot(): string {
 function cachePath(namespace: string, key: string): string {
   if (!/^[a-z0-9-]{1,40}$/i.test(namespace)) throw new Error('Nome de cache inválido.');
   const filename = createHash('sha256').update(key).digest('hex') + '.json';
-  return join(cacheRoot(), namespace, filename);
+  return join(appCacheRoot(), namespace, filename);
 }
 
 function remember<T>(key: string, entry: CacheEntry<T>): void {
@@ -31,10 +35,13 @@ function remember<T>(key: string, entry: CacheEntry<T>): void {
   memory.set(key, entry);
 }
 
-export async function readPersistentCache<T>(namespace: string, key: string): Promise<T | null> {
+export async function readPersistentCacheEntry<T>(
+  namespace: string,
+  key: string,
+): Promise<{ value: T; expiresAt: number } | null> {
   const memoryKey = `${namespace}:${key}`;
   const cached = memory.get(memoryKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.value as T;
+  if (cached && cached.expiresAt > Date.now()) return { value: cached.value as T, expiresAt: cached.expiresAt };
   memory.delete(memoryKey);
 
   if (process.env.VERCEL === '1') return null;
@@ -43,13 +50,17 @@ export async function readPersistentCache<T>(namespace: string, key: string): Pr
     if (typeof raw.expiresAt !== 'number' || raw.expiresAt <= Date.now() || !('value' in raw)) return null;
     const entry = { expiresAt: raw.expiresAt, value: raw.value as T };
     remember(memoryKey, entry);
-    return entry.value;
+    return entry;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       console.warn(`Não foi possível ler o cache local (${namespace}):`, error);
     }
     return null;
   }
+}
+
+export async function readPersistentCache<T>(namespace: string, key: string): Promise<T | null> {
+  return (await readPersistentCacheEntry<T>(namespace, key))?.value ?? null;
 }
 
 export async function writePersistentCache<T>(namespace: string, key: string, value: T, ttlMs: number): Promise<void> {
@@ -71,8 +82,8 @@ export async function writePersistentCache<T>(namespace: string, key: string, va
 export async function getCacheStorageStatus(): Promise<{ mode: 'memory' | 'memory-and-disk'; available: boolean }> {
   if (process.env.VERCEL === '1') return { mode: 'memory', available: true };
   try {
-    await mkdir(cacheRoot(), { recursive: true });
-    await access(cacheRoot(), constants.R_OK | constants.W_OK);
+    await mkdir(appCacheRoot(), { recursive: true });
+    await access(appCacheRoot(), constants.R_OK | constants.W_OK);
     return { mode: 'memory-and-disk', available: true };
   } catch (error) {
     console.warn('O armazenamento local de cache não está disponível:', error);

@@ -149,7 +149,8 @@ describe('Lei 14.133/2021: saldo de adesão', () => {
       try {
         expect(await consultarAdesoes({ ...consulta, revalidar: true })).toMatchObject({
           statusValidacao: 'fallback_teto_legal',
-          disponivelParaOrgao: 500,
+          disponivelParaOrgao: 15,
+          saldoGlobalInformadoPortal: 15,
           fonte: 'estimativa',
         });
       } finally { vi.unstubAllGlobals(); }
@@ -168,7 +169,7 @@ describe('Lei 14.133/2021: saldo de adesão', () => {
           saldoGlobalRestante: 1998,
           saldoGlobalInformadoPortal: 15,
           saldoDisponivelOrgao: 15,
-          disponivelParaOrgao: 500,
+          disponivelParaOrgao: 15,
           limiteOrgaoCarona: 500,
           limiteAdesaoInformado: 2000,
           limiteQueRestringe: 'portal',
@@ -185,13 +186,13 @@ describe('Lei 14.133/2021: saldo de adesão', () => {
       } finally { vi.unstubAllGlobals(); }
     });
 
-    it('trata HTTP 404 da lista como consulta válida sem adesões', async () => {
+    it('não trata HTTP 404 da lista como ausência confirmada sem unidade gerenciadora', async () => {
       vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => url.includes('5_consultarAdesoesItem')
         ? new Response(null, { status: 404 })
         : Response.json({ resultado: [], totalRegistros: 0 })));
       try {
         expect(await consultarAdesoes({ ...consulta, revalidar: true })).toMatchObject({
-          statusValidacao: 'validado_sem_adesoes',
+          statusValidacao: 'fallback_teto_legal',
           totalQuantidadeAceita: 0,
           disponivelParaOrgao: 500,
         });
@@ -273,7 +274,8 @@ describe('Lei 14.133/2021: saldo de adesão', () => {
     it('consulta páginas adicionais mesmo quando o Portal entrega menos itens que o solicitado', async () => {
       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
         if (url.includes('3_consultarUnidadesItem')) return Response.json({ resultado: [], totalRegistros: 0 });
-        return Response.json({ resultado: [{ quantidadeAprovadaAdesao: 1 }], totalRegistros: 2 });
+        const pagina = new URL(url).searchParams.get('pagina');
+        return Response.json({ resultado: [{ quantidadeAprovadaAdesao: 1, codigoUnidadeNaoParticipante: pagina }], totalRegistros: 2 });
       }));
       try {
         expect(await consultarAdesoes({ ...consulta, numeroAta: 'CURTA-TESTE', revalidar: true })).toMatchObject({ statusValidacao: 'validado_oficial', totalQuantidadeAceita: 2 });
@@ -317,31 +319,33 @@ describe('mapeamento de planilhas', () => {
     const records = { [itemSelectionKey(item)]: item };
     expect(readSelection(serializeSelection(records))).toEqual(records);
     expect(() => readSelection('{"version":2,"items":[]}')).toThrow();
-    expect(() => readSelection('{"version":1,"items":[{}]}')).toThrow();
+    expect(readSelection('{"version":1,"items":[{}]}')).toEqual({});
+    expect(readSelection(JSON.stringify({ version: 1, items: [{}, item] }))).toEqual(records);
   });
-  it('preserva a justificativa do limite manual e rejeita quantidades inválidas na seleção', () => {
+  it('preserva a justificativa do limite manual e descarta quantidades inválidas na seleção', () => {
     const annotated = { ...item, quantidadeDesejadaAdesao: 12, limiteManualAdesao: 20, justificativaLimiteManual: 'Extrato atualizado', uasgReferenciaLimiteManual: '123456' };
     expect(readSelection(serializeSelection({ [itemSelectionKey(annotated)]: annotated }))[itemSelectionKey(annotated)]).toEqual(annotated);
-    expect(() => readSelection(serializeSelection({ [itemSelectionKey(item)]: { ...item, quantidadeDesejadaAdesao: -1 } }))).toThrow();
-    expect(() => readSelection(serializeSelection({ [itemSelectionKey(item)]: { ...item, limiteManualAdesao: -1 } }))).toThrow();
+    expect(readSelection(serializeSelection({ [itemSelectionKey(item)]: { ...item, quantidadeDesejadaAdesao: -1 } }))).toEqual({});
+    expect(readSelection(serializeSelection({ [itemSelectionKey(item)]: { ...item, limiteManualAdesao: -1 } }))).toEqual({});
   });
   it('filtra e ordena resultados sem tratar saldo desconhecido como confirmado', () => {
-    const saldo = { ...calcularSaldoAdesao(100, 0), statusValidacao: 'validado_sem_adesoes' as const, quantidadeAceitaCompleta: true };
+    const saldo = { ...calcularSaldoAdesao(100, 0), statusValidacao: 'validado_sem_adesoes' as const, quantidadeAceitaCompleta: true, aceitaAdesao: true };
     const rows = [
       { ...item, descricaoItem: 'primeiro', orgaoNome: 'Universidade', dataVigenciaFinal: '2026-03-02', saldoAdesao: saldo },
       { ...item, descricaoItem: 'segundo', orgaoNome: 'Hospital', dataVigenciaFinal: '2026-03-03', saldoAdesao: { ...saldo, saldoDisponivelOrgao: 10 } },
       { ...item, descricaoItem: 'desconhecido', dataVigenciaFinal: '2026-03-04' },
     ];
     const now = '2026-01-01';
-    expect(filterResults(rows, { ...initialResultFilters, sort: 'balance' }, now).map(row => row.descricaoItem)).toEqual(['primeiro', 'segundo', 'desconhecido']);
+    expect(filterResults(rows, { ...initialResultFilters, sort: 'balance' }, now).map(row => row.descricaoItem)).toEqual(['primeiro', 'segundo']);
+    expect(filterResults(rows, { ...initialResultFilters, onlyAcceptsAdhesion: false, sort: 'balance' }, now).map(row => row.descricaoItem)).toEqual(['primeiro', 'segundo', 'desconhecido']);
     expect(filterResults(rows, { ...initialResultFilters, onlyAvailable: true, over60Days: true }, now).map(row => row.descricaoItem)).toEqual(['segundo']);
-    expect(filterResults(rows, { ...initialResultFilters, minDays: 60 }, now).map(row => row.descricaoItem)).toEqual(['segundo', 'desconhecido']);
+    expect(filterResults(rows, { ...initialResultFilters, onlyAcceptsAdhesion: false, minDays: 60 }, now).map(row => row.descricaoItem)).toEqual(['segundo', 'desconhecido']);
     expect(filterResults(rows, { ...initialResultFilters, text: 'universidade' }, now)).toHaveLength(1);
-    expect(filterResults([{ ...item, marcaModelo: 'Positivo' }], { ...initialResultFilters, text: 'positivo' }, now)).toHaveLength(1);
+    expect(filterResults([{ ...item, marcaModelo: 'Positivo' }], { ...initialResultFilters, onlyAcceptsAdhesion: false, text: 'positivo' }, now)).toHaveLength(1);
     const quantidade = [{ ...item, descricaoItem: 'menor', quantidadeAta: 2 }, { ...item, descricaoItem: 'maior', quantidadeAta: 30 }];
-    expect(filterResults(quantidade, { ...initialResultFilters, sort: 'quantity' }, now).map(row => row.descricaoItem)).toEqual(['maior', 'menor']);
-    expect(filterResults(quantidade, { ...initialResultFilters, sort: 'quantity-asc' }, now).map(row => row.descricaoItem)).toEqual(['menor', 'maior']);
-    expect(filterResults(rows, { ...initialResultFilters, sort: 'balance-asc' }, now).map(row => row.descricaoItem)).toEqual(['segundo', 'primeiro', 'desconhecido']);
+    expect(filterResults(quantidade, { ...initialResultFilters, onlyAcceptsAdhesion: false, sort: 'quantity' }, now).map(row => row.descricaoItem)).toEqual(['maior', 'menor']);
+    expect(filterResults(quantidade, { ...initialResultFilters, onlyAcceptsAdhesion: false, sort: 'quantity-asc' }, now).map(row => row.descricaoItem)).toEqual(['menor', 'maior']);
+    expect(filterResults(rows, { ...initialResultFilters, onlyAcceptsAdhesion: false, sort: 'balance-asc' }, now).map(row => row.descricaoItem)).toEqual(['segundo', 'primeiro', 'desconhecido']);
   });
   it('identifica duplicidades nas três abas e também dentro da seleção', () => {
     for (const [type, ataCol, itemCol] of [['consumo', 10, 11], ['permanente', 9, 10], ['contratos', 7, 8]] as const) {
@@ -400,7 +404,7 @@ describe('mapeamento de planilhas', () => {
     expect(rowsToSheetValues([permanente], getPermanenteHeaders())[0]).toHaveLength(23);
     expect(rowsToSheetValues([contratos], getContratoHeaders())[0]).toHaveLength(24);
     expect(consumo.quant).toBe('=O42');
-    expect(consumo.quantDispAdesao).toBe('=N42/2');
+    expect(consumo.quantDispAdesao).toBe('=ROUNDDOWN(N42/2,0)');
     expect(consumo.saldoAdesao).toContain('IF(P42=""');
     expect(consumo.autorizados).toBe('');
     expect(consumo.regularidade).toBe('Não verificada');
@@ -454,7 +458,7 @@ describe('mapeamento de planilhas', () => {
         expect(sheet.getCell('A2').fill).toMatchObject({ fgColor: { argb: 'FF1E40AF' } });
         expect(sheet.getCell('D3').value).toMatchObject({ formula: 'O3' });
         expect(sheet.getCell('G3').value).toMatchObject({ formula: 'F3*D3' });
-        expect(sheet.getCell('O3').value).toMatchObject({ formula: 'N3/2' });
+        expect(sheet.getCell('O3').value).toMatchObject({ formula: 'ROUNDDOWN(N3/2,0)' });
         expect(sheet.getCell('Q3').value).toMatchObject({ formula: expect.stringContaining('IF(P3=""') });
         expect(sheet.getCell('E3').value ?? '').toBe('');
         expect(sheet.getCell('M3').value).toEqual(new Date('2026-12-31T00:00:00Z'));

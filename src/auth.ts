@@ -3,7 +3,7 @@
  * Google (Drive/Sheets) e Microsoft Entra ID / Azure AD (OneDrive/Excel Online).
  *
  * @module auth
- * @description Armazena `accessToken`, `refreshToken`, `provider` e `expiresAt` no JWT
+ * @description Armazena `accessToken`, `provider` e `expiresAt` no JWT
  * HTTP-only criptografado, expondo apenas `provider` e `expiresAt` na sessão client-side
  * para evitar vazamento de credenciais OAuth no navegador.
  */
@@ -13,6 +13,7 @@ import AzureADProvider from 'next-auth/providers/azure-ad';
 import 'next-auth/jwt';
 import { getProviderAvailability } from '@/lib/providerConfig';
 import { getAuthSecret } from '@/lib/authSecret';
+import { isEmailAllowed } from '@/lib/authAllowlist';
 
 /** Extensão de tipos da sessão client-side do NextAuth */
 declare module 'next-auth' {
@@ -38,7 +39,8 @@ declare module 'next-auth/jwt' {
  * Handlers e helpers de sessão/autenticação exportados pelo NextAuth v5.
  *
  * @description `trustHost: true` habilita execução atrás de proxies reversos (Vercel).
- * Os escopos OAuth solicitam acesso offline (`refreshToken`) e leitura/escrita em planilhas.
+ * Os escopos OAuth solicitam leitura/escrita em planilhas; sem acesso offline,
+ * ao expirar o token o usuário entra novamente.
  */
 const availability = getProviderAvailability();
 
@@ -51,8 +53,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       authorization: {
         params: {
           scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email profile',
-          access_type: 'offline',
-          prompt: 'consent',
         },
       },
     })] : []),
@@ -62,16 +62,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       issuer: `https://login.microsoftonline.com/${process.env.AZURE_AD_TENANT_ID?.trim() || 'common'}/v2.0`,
       authorization: {
         params: {
-          scope: 'https://graph.microsoft.com/Files.ReadWrite User.Read openid email profile offline_access',
+          scope: 'https://graph.microsoft.com/Files.ReadWrite User.Read openid email profile',
         },
       },
     })] : []),
   ],
   callbacks: {
+      async signIn({ user }) {
+      return isEmailAllowed(user.email);
+    },
       async jwt({ token, account }) {
       if (account) {
         token.accessToken = account.access_token;
-        token.refreshToken = account.refresh_token;
         token.provider = account.provider;
         token.expiresAt = account.expires_at ? account.expires_at * 1000 : Date.now() + 3600000;
       }

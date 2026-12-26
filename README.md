@@ -1,6 +1,47 @@
-# Pesquisa de Atas — Compras públicas
+# Atas app — Pesquisa de Atas de Registro de Preços para adesão
 
-> **Estado da documentação:** este README descreve também melhorias realizadas localmente após a versão `v0.1.1`. Essas alterações de código e o pacote portátil mais recente ainda não foram publicados neste repositório ou em uma release. Para entender o que mudou e suas limitações, consulte [Consulta de adesão e saldo](./docs/ADESOES.md).
+Encontra itens de Atas de Registro de Preços de outros órgãos passíveis de adesão (“carona”, Lei nº 14.133/2021), respondendo para cada item se o órgão permite adesão, qual o quantitativo remanescente e se já há adesões autorizadas — direto das APIs e repositórios de dados abertos oficiais, com base local CSV de contingência quando a API não responde, triagem do fornecedor e exportação para planilhas. Roda localmente, sem hospedagem pelo autor; a migração para aplicativo de mesa portátil (Tauri 2, Windows 10+ e Linux Mint) está aprovada, com fases 1–4 implementadas no código e compilação nas plataformas-alvo ainda pendente.
+
+## Por que este aplicativo existe
+
+Para aderir a uma Ata de Registro de Preços de outro órgão, o caminho usual do agente de contratação é pesquisar na transparência do [Contratos.gov.br](https://contratos.sistema.gov.br/transparencia), nas consultas de atas e itens de atas. Essa interface, porém, está constantemente fora do ar ou lenta — e, quando cai, a pesquisa para junto, mesmo os dados existindo.
+
+Este aplicativo busca a informação **direto na fonte**, pelas APIs e repositórios de dados abertos do Compras.gov.br e do PNCP, complementados por BrasilAPI, TCU e Portal da Transparência na triagem do fornecedor. Ele não substitui o Contratos.gov.br como registro oficial, não reserva saldo e não garante autorização do órgão gerenciador: é a rota alternativa de pesquisa e triagem quando a interface oficial não responde — e, quando responde, um jeito mais rápido de organizar o trabalho.
+
+## Princípio
+
+**O sistema deve facilitar o trabalho do agente.** Cada tela responde direto à pergunta do agente de contratação — permite adesão? quanto resta? há adesões autorizadas? a empresa tem cadastro no SICAF? — sem exigir que ele interprete códigos, cruze portais ou adivinhe o que um campo vazio significa. O que a fonte não confirma, o sistema declara como não confirmado.
+
+## Especificação central
+
+Para cada item de ata, o aplicativo responde a três perguntas:
+
+1. **O órgão gerenciador permite adesão?** Aceite confirmado pela fonte, nunca presumido; por padrão, a lista mostra somente órgãos que permitem adesão.
+2. **Qual o quantitativo remanescente?** Saldo informado pelo Portal separado do teto legal teórico (50% por órgão e 200% no total, limitado pelo `maximoAdesao` da fonte quando informado).
+3. **Já há adesões autorizadas?** Quantidade aceita e órgãos aderentes, com situação de cada solicitação; pendência nunca é contada como aprovação.
+
+A pesquisa é ampla porque o CATMAT pode ser genérico demais — "computador", por exemplo — e o mesmo material pode estar espalhado em vários códigos. Por isso, o parâmetro principal é a **descrição com as especificações** procuradas (todos os termos precisam aparecer na descrição do item, varrendo várias páginas da fonte); **CATMAT/CATSER** vem em segundo lugar, como refinamento opcional; o **PDM** fica nos filtros avançados. Também são parâmetros: tipo de item (material/serviço), UASG gerenciadora, UF, esfera, vigência, CNPJ/CPF do fornecedor, modalidade e número da compra. Marca/modelo, link da ata no PNCP, link da compra/edital no PNCP e link da proposta no Comprasnet acompanham cada resultado quando a fonte os informa. Nos detalhes, o preço registrado é comparado à mediana de preços praticados do mesmo código, a pressão sobre o saldo (autorizadas, pendentes e empenhado) é explicitada, as unidades participantes e seus quantitativos são listados, o objeto da ata é exibido e há atalho para outras atas do mesmo fornecedor; a lista pode ser filtrada por atas vencendo em 30/60/90 dias.
+
+Como o projeto existe porque a ferramenta oficial cai, ele é honesto quando a fonte falha: lentidão não é indisponibilidade, falha não é saldo zero, ausência de resposta não é ausência de adesões e resultado parcial nunca se apresenta como confirmado.
+
+
+> **Estado atual (26/12/2026):** a versão publicada é a `v0.1.1`; o trabalho posterior (auditoria, especificação de adesão, base local CSV, triagem CEIS/CNEP/SICAF, tela de busca simplificada, melhorias de experiência do agente e fundação Tauri) está em pull request aguardando revisão/merge, com pendências declaradas no próprio PR (arquivos de workflow e `package-lock.json` não enviados pela integração). Este README descreve o estado do código em desenvolvimento, não só o da release. Detalhes em [Consulta de adesão e saldo](./docs/ADESOES.md) e [Migração Tauri](./docs/MIGRACAO-TAURI.md).
+
+## Base local CSV e contingência
+
+Além da API ao vivo, o aplicativo baixa a base oficial de itens de atas do [repositório de dados abertos do Compras.gov.br](https://repositorio.dados.gov.br/seges/comprasgov/) (atualização semanal, atas dos dois últimos anos) e pesquisa nela localmente, por descrição/especificação, CATMAT/CATSER, PDM, UASG, fornecedor, tipo, número da compra e vigência. O aceite de adesão vem da própria base; saldo e adesões autorizadas continuam conferidos na API item a item quando ela responde. Se a API falhar, a pesquisa é respondida pela base local e a tela declara a contingência com a data da última atualização da base — nunca apresenta dado antigo como se fosse ao vivo.
+
+## Triagem do fornecedor
+
+Para cada fornecedor, o aplicativo informa separadamente: situação cadastral (BrasilAPI/Receita), **se a empresa possui cadastro ativo no SICAF** (cadastro de fornecedores do Compras.gov.br, com habilitação para licitar), licitantes inidôneos do TCU e sanções **CEIS/CNEP**. CEIS/CNEP são consultados **sem chave**, pela base mensal oficial do Portal da Transparência baixada para a máquina do usuário; se uma chave gratuita da API do Portal for configurada (`PORTAL_TRANSPARENCIA_API_KEY`), a consulta passa a ser em tempo real, com a base mensal como reserva. Falha de download ou de consulta é declarada como indisponível — nunca como ausência de sanção. CADIN não tem consulta pública de terceiros: o aplicativo oferece o link oficial, e a consulta automática dependeria de adesão institucional do órgão ao Conecta gov.br. Os cinco atalhos de certidões (SICAF, Certidão Consolidada do TCU — que reúne inidôneos, CNIA, CEIS e CNEP —, Receita/PGFN, FGTS/CRF e CNDT trabalhista) levam aos portais oficiais com o CNPJ copiado. Triagem não substitui certidão nem a consulta atual ao SICAF.
+
+## Experiência do agente
+
+A tela de busca abre só com descrição/especificação e o botão de pesquisar; CATMAT/CATSER, esfera, vigência, UASG, UF, PDM e demais filtros ficam recolhidos em “Mais filtros”, com link para o catálogo oficial de códigos para quem não sabe o CATMAT/CATSER. Primeira abertura guiada em quatro passos, estados vazios com próximos passos acionáveis, progresso da consulta de aceite/saldo (“X de Y”, itens em consulta visíveis como “consultando…”), barra fixa da seleção com total estimado e comparação lado a lado, buscas salvas com nome, urgência visual e textual da vigência (crítico até 30 dias, atenção até 60) e erros em linguagem simples, sem `alert`/`confirm` do navegador. A interface segue os tokens do Padrão Digital de Governo (gov.br DS); os web components oficiais ainda não foram integrados.
+
+## Aplicativo de mesa (Tauri) — fases 1 a 4 no código
+
+Aprovada em 25/12/2026, a migração para aplicativo local portátil (Tauri 2) tem a fundação criada: esqueleto `src-tauri`, ponte de detecção de ambiente, workflow de build Windows/Linux e plano em [docs/MIGRACAO-TAURI.md](./docs/MIGRACAO-TAURI.md). A fase 2 (índice SQLite local da base oficial, com sinônimos e reserva CSV declarada) foi implementada no desenho atual em 26/12/2026. A fase 3 (comandos locais) foi implementada no código em 26/12/2026: busca na base local pelo núcleo Rust sobre o índice SQLite, diagnóstico e configuração local, com as consultas HTTPS (saldo/adesões, preço, unidades, objeto, regularidade) como esqueletos tipados declarados. O núcleo Rust ainda não foi compilado neste ambiente (sem toolchain Rust); a validação depende do workflow de build ou de máquina com Rust. A fase 4 (planilha local) foi implementada no código em 26/12/2026: no aplicativo de mesa, "Salvar na minha planilha" e "Abrir planilha para atualizar" usam diálogo nativo e gravam direto no caminho indicado, com cópia de segurança, escrita atômica e aviso simples se o arquivo estiver aberto ou sem permissão; no navegador continua exportar/importar cópia. Diálogo nativo e escrita real ainda não foram validados em máquina Windows/Linux com o aplicativo compilado. As fases seguintes — login Google/Microsoft opcional via OAuth PKCE e distribuição assinada com atualização pelo GitHub Releases — ainda não foram implementadas; o desenho atual continua sendo o aplicativo web local/portátil descrito abaixo.
 
 Aplicação web local para apoiar a pesquisa de Atas de Registro de Preços no Compras.gov.br, revisar saldo legal de adesão e organizar resultados em planilhas. A ferramenta é destinada a equipes administrativas e não substitui análise do processo, documentos oficiais ou orientação jurídica.
 
@@ -16,17 +57,17 @@ A versão portátil é distribuída separadamente do código-fonte e não exige 
 
 O status do sistema faz uma verificação rápida das fontes externas. Se uma fonte não responder a tempo, o status fica **não confirmado**, não indisponível: ainda é possível tentar a pesquisa. O aplicativo portátil pode continuar aguardando a resposta da pesquisa, que também pode ser cancelada.
 
-A pesquisa permite escolher 10, 20, 50, 100 ou 500 itens por página; o padrão é 100 para reduzir a chance de uma página vazia após os filtros. Quantidades maiores podem demorar mais. No aplicativo portátil, a pesquisa aguarda a resposta do Portal e pode ser cancelada; na hospedagem web, o tempo é limitado. Palavra-chave (descrição, marca, número da ata ou controle PNCP), validade final, UF e esfera são filtrados na página recebida; consulte as páginas seguintes mesmo quando a atual estiver vazia. A ordenação também se limita à página carregada. A esfera vem do cadastro atual de órgãos vinculado à UASG, não necessariamente da situação histórica da ata. Se não for possível confirmá-la, o item é omitido e um aviso é exibido. O filtro de UF usa o cadastro atual de UASGs ativas, conservado em memória por até 24 horas; unidades sem código ou não ativas são excluídas.
+A pesquisa permite escolher 10, 20, 50, 100 ou 500 itens por página; o padrão é 100 para reduzir a chance de uma página vazia após os filtros. Quantidades maiores podem demorar mais. No aplicativo portátil, a pesquisa aguarda a resposta do Portal e pode ser cancelada; na hospedagem web, o tempo é limitado. Descrição/especificação varre várias páginas da fonte (a API não filtra por texto) e avisa quando a varredura é parcial; validade final, UF e esfera são aplicados aos itens encontrados. A ordenação também se limita à página carregada. A esfera vem do cadastro atual de órgãos vinculado à UASG, não necessariamente da situação histórica da ata. Se não for possível confirmá-la, o item é omitido e um aviso é exibido. O filtro de UF usa o cadastro atual de UASGs ativas, conservado em memória por até 24 horas; unidades sem código ou não ativas são excluídas.
 
 As consultas ao cadastro de UASGs são limitadas a duas simultâneas e repetidas em caso de indisponibilidade temporária. Se o cadastro vier incompleto ou não puder ser consultado, o filtro informa a falha em vez de apresentar uma lista incompleta como definitiva.
 
-Para consultar sugestões de CATMAT, digite uma descrição e clique em **Encontrar códigos para esta descrição**. O catálogo pode retornar nenhum resultado; são exibidos no máximo os primeiros 20 códigos. Ao selecionar um código, pesquise novamente. A busca por palavra sem selecionar código continua filtrando somente a página carregada, não o catálogo inteiro.
+Para consultar sugestões de CATMAT/CATSER, digite uma descrição e clique em **Encontrar códigos para esta descrição**. São exibidos no máximo os primeiros 20 códigos; selecionar um código apenas refina a pesquisa, sem descartar a descrição digitada, 
 
-O aplicativo consulta a data no Portal de Compras, no horário de Brasília, e a exibe no formulário; ela não é calculada a partir do relógio do computador. Se não conseguir confirmá-la, a pesquisa fica indisponível até uma nova tentativa. Uma data do computador muito incorreta pode impedir a verificação de certificados HTTPS e, nesse caso, precisará ser corrigida para restabelecer a conexão segura. Por padrão, a validade final procurada vai de um mês de calendário após a data consultada até um ano depois dessa data. Por exemplo, em 02/12/2026, o intervalo será 02/01/2027 a 02/01/2028. Os atalhos permitem pesquisar atas vigentes hoje ou que vencem nos próximos 90 dias. Em **Mais filtros**, ajuste o intervalo de início da vigência exigido pelo Portal; o padrão cobre os últimos 12 meses e pode excluir atas mais antigas ainda vigentes, inclusive ao usar os atalhos.
+O aplicativo consulta a data no Portal de Compras, no horário de Brasília, e a exibe no formulário; ela não é calculada a partir do relógio do computador. Se não conseguir confirmá-la, a pesquisa fica indisponível até uma nova tentativa. Uma data do computador muito incorreta pode impedir a verificação de certificados HTTPS e, nesse caso, precisará ser corrigida para restabelecer a conexão segura. Por padrão, a validade final procurada vai de um mês de calendário após a data consultada até um ano depois dessa data. Por exemplo, em 02/12/2026, o intervalo será 02/01/2027 a 02/01/2028. Em **Mais filtros**, ajuste o intervalo de início da vigência exigido pelo Portal; o padrão cobre os últimos 12 meses e pode excluir atas mais antigas ainda vigentes. Nos resultados, o filtro “vence em até” mostra atas vencendo em 30/60/90 dias.
 
 Use o menu para ir à pesquisa, à seleção para planilha ou ao status. Ao abrir os detalhes, as abas separam o resumo, a descrição e marca, a regularidade do fornecedor e as adesões e empenhos; feche o painel para voltar à pesquisa. Na seção **Minhas Planilhas**, escolha a aba e clique em **Enviar para Planilha**. Entre na conta, escolha ou crie o arquivo e confirme o envio; caso existam possíveis duplicatas, escolha como tratá-las. A confirmação de sucesso oferece um link direto quando o provedor disponibiliza um endereço válido. Se o link Microsoft não estiver disponível, abra o arquivo pelo OneDrive ou SharePoint. A seleção de itens permanece neste navegador ao limpar a busca.
 
-Após a busca, o aplicativo consulta automaticamente o aceite de adesão e o saldo informados pelo Portal para a unidade gerenciadora, usando a ata, o item e a UASG dessa unidade. Não é necessário informar a UASG de quem pesquisa. Por padrão, são mostrados somente itens com aceite confirmado, inclusive quando o saldo é zero ou não foi informado. Desative **Somente itens que aceitam adesão** para examinar os demais, inclusive os não confirmados, e abra **Adesões/Empenhos** para tentar novamente. O filtro se aplica apenas à página recebida; consulte também as próximas páginas.
+Após a busca, o aplicativo consulta automaticamente o aceite de adesão e o saldo informados pelo Portal para a unidade gerenciadora, usando a ata, o item e a UASG dessa unidade. Não é necessário informar a UASG de quem pesquisa. Por padrão, são mostrados somente itens com aceite confirmado, inclusive quando o saldo é zero ou não foi informado. Desative **Somente órgãos que permitem adesão** para examinar os demais, inclusive os não confirmados, e abra **Adesões/Empenhos** para tentar novamente. O filtro se aplica apenas à página recebida; consulte também as próximas páginas.
 
 São feitas no máximo duas requisições simultâneas ao Portal, que pode demorar; o progresso e os itens não confirmados são indicados na página. A lista detalhada de adesões é consultada separadamente ao abrir **Adesões/Empenhos**, sem atrasar o saldo na pesquisa. Quando completa, apresenta a soma das quantidades aprovadas de todos os órgãos. A estimativa por aderente é apenas uma referência; não desconta adesões anteriores de um mesmo órgão. A ausência de informações não é tratada como zero, e HTTP 404 não comprova que não houve adesões. Consultas confirmadas ficam em cache por até duas horas; **Atualizar saldo agora** consulta novamente sem usar o cache.
 
@@ -34,7 +75,7 @@ O saldo do Portal é compartilhado e não reserva quantidade nem garante autoriz
 
 Nos detalhes, é possível consultar os empenhos do item separados por unidade e tipo. Esses registros não são somados, pois a fonte pode apresentar categorias diferentes. A consulta de adesões tem limite de segurança de 100 páginas, e a de empenhos, três páginas, ambas com até 500 registros por página. Uma lista incompleta gera aviso e não é apresentada como confirmada.
 
-No painel de regularidade, **Consultar dados do fornecedor** verifica separadamente a situação cadastral na BrasilAPI, o cadastro ativo do Compras.gov.br e a relação de licitantes inidôneos do TCU. A informação de SICAF apresentada no item é a registrada na ata, não uma consulta atual. Para consultar também CEIS e CNEP, solicite uma chave no [Portal da Transparência](https://portaldatransparencia.gov.br/api-de-dados) e configure `PORTAL_TRANSPARENCIA_API_KEY` no ambiente do servidor, sem divulgá-la. Sem chave, essas consultas ficam identificadas como não configuradas. Cada serviço tem sua própria fila, com até duas consultas simultâneas; recusas temporárias são repetidas automaticamente. Consultas bem-sucedidas de regularidade ficam em cache por até seis horas; contato cadastral por até 24 horas; pesquisas de atas por até 30 minutos. **Consultar novamente** força nova consulta de regularidade. Falhas são informadas por fonte e não significam ausência de registros. Encontrar registro não significa necessariamente sanção vigente, e não encontrar registros não comprova regularidade. Use os cinco atalhos para conferir as certidões e a situação atual nos portais oficiais; ao abrir cada portal, o aplicativo tenta copiar o CNPJ.
+No painel de regularidade, **Consultar dados do fornecedor** verifica separadamente cada fonte descrita em “Triagem do fornecedor” acima. Cada serviço tem fila própria; consultas bem-sucedidas ficam em cache por até seis horas e **Consultar novamente** força nova consulta. Falha em uma fonte não significa ausência de registro, e não encontrar registro não comprova regularidade.
 
 A seleção continua disponível entre páginas e ao reabrir o navegador; o saldo salvo na seleção é descartado ao reabrir para não apresentar dados antigos como atuais. Pesquise novamente o item para consultar o saldo. Nos detalhes de um item selecionado, um limite baseado em extrato pode ser anotado com justificativa para comparação; ele não altera o saldo consultado nem as fórmulas exportadas e deve ser registrado no processo. As exportações incluem o status SICAF informado na ata, que não substitui verificação atual.
 
@@ -56,8 +97,12 @@ Aplicação web para pesquisar Atas de Registro de Preços na API de Dados Abert
 
 ## Principais recursos
 
-- Busca por PDM, CATMAT, palavra-chave, esfera e período de vigência.
-- Filtro de atas vigentes na data atual.
+- Busca por descrição/especificação primeiro; CATMAT/CATSER como refinamento, PDM nos filtros avançados, além de esfera, UF, UASG, fornecedor, modalidade, número da compra e vigência.
+- Base local CSV oficial com contingência declarada e data da última atualização quando a API não responde.
+- Três respostas por item: permite adesão, quantitativo remanescente e adesões autorizadas, com progresso da consulta item a item.
+- Triagem do fornecedor: cadastro no SICAF, TCU, CEIS/CNEP sem chave pela base mensal oficial e atalhos de certidões.
+- Buscas salvas, barra fixa da seleção com comparação lado a lado e urgência de vigência.
+- Filtro de atas vigentes na data atual e de atas vencendo em 30/60/90 dias.
 - Cálculo automático do limite de 50% por órgão e do teto global de 2 vezes a quantidade homologada.
 - Enriquecimento de contato do fornecedor pela BrasilAPI CNPJ.
 - Reconstrução de links da Ata e do Edital no PNCP e do item no Comprasnet.
@@ -73,7 +118,7 @@ Aplicação web para pesquisar Atas de Registro de Preços na API de Dados Abert
 
 1. Abra o aplicativo portátil para pesquisar sem login. No menu **Planilhas**, baixe o modelo vazio ou, após a configuração administrativa, conecte uma planilha na nuvem.
 2. Para gravar na nuvem, entre com sua conta Google ou Microsoft e escolha uma planilha disponível.
-3. Pesquise por PDM, CATMAT ou palavra-chave. Use os filtros de período e atas vigentes.
+3. Pesquise pela descrição e especificações do que você precisa. CATMAT/CATSER, período e demais filtros ficam em “Mais filtros”.
 4. Marque itens, escolha uma aba de destino e use **Incluir na planilha** ou o menu **Baixar arquivo** para Excel (`.xlsx`) ou LibreOffice Calc (`.ods`). Em **Atualizar planilha existente**, importe linhas identificadas para a cesta ou baixe uma cópia atualizada de um arquivo local.
 
 ## Instalação para desenvolvedores e equipes de TI
@@ -197,7 +242,7 @@ src/
 | `AZURE_AD_CLIENT_ID` | Sim para Microsoft | Entra → ID do aplicativo (cliente). |
 | `AZURE_AD_CLIENT_SECRET` | Sim para Microsoft | Entra → valor de Client Secret. |
 | `AZURE_AD_TENANT_ID` | Não | ID do tenant; `common` é padrão no código. |
-| `PORTAL_TRANSPARENCIA_API_KEY` | Não | Chave opcional gratuita da API de Dados Abertos do Portal da Transparência, necessária para as consultas CEIS/CNEP. |
+| `PORTAL_TRANSPARENCIA_API_KEY` | Não | Chave opcional gratuita da API do Portal da Transparência para CEIS/CNEP em tempo real. Sem ela, a consulta usa a base mensal oficial baixada localmente. |
 
 ### Callback URLs obrigatórias
 
@@ -236,7 +281,7 @@ A planilha anexada ao projeto pode servir como modelo operacional. Faça cópia 
 Requisito: Node.js compatível com Next.js 16 e npm.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 npm test
@@ -285,7 +330,7 @@ Os testes de atualização de planilhas que dependem do navegador são executado
 
 Copyright © 2026 **Daniel Lopes Ferreira**.
 
-Este projeto é software livre licenciado sob a **GNU General Public License v3.0 (GPL-3.0)** — padrão adotado pelo **Software Público Brasileiro** (Portaria STI/MP nº 46/2016 e Lei nº 9.609/1998). Você pode usar, estudar, modificar e redistribuir este código, desde que eventuais obras derivadas permaneçam sob a mesma licença livre. Consulte o texto integral em [`LICENSE`](./LICENSE).
+Este projeto é software livre licenciado sob a **GNU General Public License, versão 3 ou posterior (GPL-3.0-or-later)**, conforme declarado no `package.json` — padrão adotado pelo **Software Público Brasileiro** (Portaria STI/MP nº 46/2016 e Lei nº 9.609/1998). Você pode usar, estudar, modificar e redistribuir este código, desde que eventuais obras derivadas permaneçam sob a mesma licença livre. Consulte o texto integral em [`LICENSE`](./LICENSE).
 
 Contribuições são bem-vindas via Pull Request seguindo [`CONTRIBUTING.md`](./CONTRIBUTING.md) e o checklist de [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md). Para vulnerabilidades de segurança, consulte [`SECURITY.md`](./SECURITY.md).
 
@@ -295,7 +340,7 @@ Contribuições são bem-vindas via Pull Request seguindo [`CONTRIBUTING.md`](./
 - **Planilha não aparece:** confirme provedor, permissões delegadas e arquivo no Drive/OneDrive correto.
 - **Aba não encontrada:** use um dos três nomes exatos.
 - **Saldo inesperado:** confira a consulta de adesões e confirme os dados com o órgão gerenciador; a informação pode estar incompleta ou desatualizada.
-- **`npm test` falha:** verifique se `vitest` está instalado (`npm install`) e rode `npx vitest run` para diagnóstico.
+- **`npm test` falha:** verifique se as dependências estão instaladas (`npm ci`) e rode `npx vitest run` para diagnóstico.
 
 ## Rotas internas
 

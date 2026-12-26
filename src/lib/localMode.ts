@@ -1,3 +1,7 @@
+/**
+ * @module lib/localMode
+ * Reconhecimento do modo local/portátil (localhost) sem login.
+ */
 import { NextRequest } from 'next/server';
 
 const LOCAL_HOST = 'localhost:3000';

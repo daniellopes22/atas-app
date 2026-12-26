@@ -25,6 +25,10 @@ export const searchSchema = z.object({
   codigoCatmat: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^\d{1,12}$/).optional()),
   codigoUnidadeGerenciadoraFiltro: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^\d{1,12}$/).optional()),
   palavraChave: z.preprocess(v => typeof v === 'string' && !v.trim() ? undefined : v, z.string().trim().min(1).max(160).optional()),
+  tipoItem: z.preprocess(v => v === '' ? undefined : v, z.enum(['Material', 'Serviço']).optional()),
+  niFornecedor: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^\d{11}$|^\d{14}$/).optional()),
+  codigoModalidadeCompra: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^\d{1,3}$/).optional()),
+  numeroCompra: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^\d{1,20}$/).optional()),
   uf: z.preprocess(v => v === '' ? undefined : v, z.enum(['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO']).optional()),
   esfera: z.array(z.enum(['F', 'E', 'M'])).min(1).max(3).refine(values => new Set(values).size === values.length).default(['F']),
   dataVigenciaInicialMin: z.preprocess(v => v === '' ? undefined : v, z.string().date().optional()),
@@ -32,7 +36,8 @@ export const searchSchema = z.object({
   dataVigenciaFinalMin: z.preprocess(v => v === '' ? undefined : v, z.string().date().optional()),
   dataVigenciaFinalMax: z.preprocess(v => v === '' ? undefined : v, z.string().date().optional()),
   apenasVigentesHoje: z.boolean().default(true),
-  pagina: z.number().int().min(1).default(1),
+  fonte: z.enum(['api', 'base-csv']).default('api'),
+  pagina: z.number().int().min(1).max(10000).default(1),
   tamanhoPagina: z.number().int().min(10).max(500).default(10),
 });
 
@@ -70,22 +75,23 @@ export const saldoAdesaoSchema = z.object({
   disponivelParaOrgao: z.number().finite().nonnegative().optional(),
   disponivelConsiderandoPendentes: z.number().finite().nonnegative().optional(),
   saldoGlobalInformadoPortal: z.number().finite().nonnegative().optional(),
+  aceitaAdesao: z.boolean().optional(),
   limiteQueRestringe: z.enum(['global', 'individual', 'portal']).optional(),
   uasgProprioOrgao: z.string().regex(/^\d{1,12}$/).optional(),
   limiteAdesaoInformado: z.number().finite().nonnegative().optional(),
   quantidadeRegistradaUnidade: z.number().finite().nonnegative().optional(),
   saldoRemanejamentoEmpenho: z.number().finite().nonnegative().optional(),
   adesoes: z.array(z.object({
-    unidadeNaoParticipante: z.string().nullable().optional(),
-    uasgNaoParticipante: z.string().nullable().optional(),
-    situacao: z.string().optional(),
-    dataAprovacaoAnalise: z.string().nullable().optional(),
+    unidadeNaoParticipante: z.string().max(500).nullable().optional(),
+    uasgNaoParticipante: z.string().max(30).nullable().optional(),
+    situacao: z.string().max(200).optional(),
+    dataAprovacaoAnalise: z.string().max(60).nullable().optional(),
     quantidadeSolicitada: z.number().finite().nonnegative().optional(),
     quantidadeSolicitadaInformada: z.boolean().optional(),
     quantidadeAceita: z.number().finite().nonnegative().optional(),
     quantidadeAceitaInformada: z.boolean().optional(),
     quantidadeAprovadaAdesao: z.number().finite().nonnegative().optional(),
-  })).max(50000).optional(),
+  })).max(5000).optional(),
 });
 
 export const marcaResponseSchema = z.discriminatedUnion('situacao', [
@@ -101,7 +107,7 @@ export const itemParaPlanilhaSchema = z.object({
   idCompra: z.string().max(100),
   niFornecedor: z.string().max(30),
   nomeRazaoSocialFornecedor: z.string().max(500),
-  descricaoItem: z.string().max(50000),
+  descricaoItem: z.string().max(5000),
   codigoCatmat: z.string().regex(/^\d*$/),
   marcaModelo: z.string().max(1000),
   valorUnitarioEstimado: z.number().finite().nonnegative().nullable(),
@@ -112,7 +118,7 @@ export const itemParaPlanilhaSchema = z.object({
   codigoUnidadeGerenciadora: z.string().max(30),
   numeroCompra: z.string().max(100),
   numeroAta: z.string().max(100),
-  dataVigenciaFinal: z.string().max(40),
+  dataVigenciaFinal: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}([T ][\d:.+\-Z]*)?$/)]),
   contatoFornecedor: z.object({
     cnpj: z.string().max(30), razaoSocial: z.string().max(500),
     email: z.string().max(500).optional(), telefone: z.string().max(100).optional(),
@@ -122,7 +128,9 @@ export const itemParaPlanilhaSchema = z.object({
   limiteManualAdesao: z.number().finite().nonnegative().optional(),
   justificativaLimiteManual: z.string().max(1000).optional(),
   uasgReferenciaLimiteManual: z.string().regex(/^\d{0,12}$/).optional(),
-}).passthrough();
+  linkAtaPncp: z.string().max(500).optional(),
+  linkEditalPncp: z.string().max(500).optional(),
+});
 
 /** Schema de validação para escrita em lote (`POST /api/planilha/escrever`, máx. 100 itens) */
 export const spreadsheetWriteSchema = z.object({

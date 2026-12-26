@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GET } from '../src/app/api/health/route';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -7,6 +6,10 @@ afterEach(() => {
 });
 
 describe('diagnóstico operacional', () => {
+  async function loadGet() {
+    vi.resetModules();
+    return (await import('../src/app/api/health/route')).GET;
+  }
   it('informa disponibilidade sem devolver valores secretos', async () => {
     vi.stubEnv('VERCEL', '1');
     vi.stubEnv('GOOGLE_CLIENT_ID', 'configured-google-client');
@@ -15,7 +18,7 @@ describe('diagnóstico operacional', () => {
     vi.stubEnv('AZURE_AD_CLIENT_SECRET', '');
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ resultado: [] })));
 
-    const response = await GET();
+    const response = await (await loadGet())();
     const body = await response.json();
     expect(body.status).toBe('ok');
     expect(body.sources.comprasGov.status).toBe('operational');
@@ -32,7 +35,7 @@ describe('diagnóstico operacional', () => {
       return Response.json({});
     }));
 
-    const response = await GET();
+    const response = await (await loadGet())();
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(body.status).toBe('degraded');

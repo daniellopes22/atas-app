@@ -9,6 +9,7 @@
  * - **Response 200**: `{ item: ARPItem }` | `404` se inexistente.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { HttpGuardError, enforceRateLimit, readJsonBody } from '@/lib/httpGuard';
 import { fetchARPItemDetails, enrichWithPncpLinks, fetchFornecedorContato } from '@/lib/api';
 import { detailSchema } from '@/lib/validation';
 import { getServerAccessToken } from '@/lib/serverAuth';
@@ -25,8 +26,9 @@ export const maxDuration = 60;
  */
 export async function POST(req: NextRequest) {
   try {
+    enforceRateLimit(req, 'detalhes', 120);
     if (!isLocalDesktopRequest(req) && !(await getServerAccessToken(req))) return NextResponse.json({ error: 'Faça login para consultar detalhes.' }, { status: 401 });
-    const parsed = detailSchema.safeParse(await req.json());
+    const parsed = detailSchema.safeParse(await readJsonBody(req));
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Identificador da ata inválido.' },
@@ -58,6 +60,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ item });
   } catch (error: unknown) {
+    if (error instanceof HttpGuardError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Erro na API de detalhes ARP:', error);
     return NextResponse.json(
       { error: 'Não foi possível carregar detalhes do item agora.' },

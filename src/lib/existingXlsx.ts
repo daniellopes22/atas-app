@@ -1,3 +1,7 @@
+/**
+ * @module lib/existingXlsx
+ * Atualização de planilha XLSX existente preservando o arquivo original.
+ */
 import JSZip from 'jszip';
 import type { ARPItem, SheetType } from '@/types';
 import { getSheetMapper, rowsToSheetValues } from './sheetMapping';
@@ -15,9 +19,9 @@ const sheetNames: Record<SheetType, string> = {
   contratos: 'Atas - Contratos',
 };
 const columns: Record<SheetType, { material: number; ata: number; item: number; uasg: number; contato: number; validity: number; formula: number[]; replace: number[] }> = {
-  consumo: { material: 1, ata: 11, item: 12, uasg: 9, contato: 18, validity: 13, formula: [4, 7, 8, 15, 17], replace: [1, 2, 3, 6, 9, 10, 11, 12, 13, 14, 19, 20, 21, 22, 23] },
-  permanente: { material: 2, ata: 10, item: 11, uasg: 8, contato: 14, validity: 12, formula: [5, 7], replace: [1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 16, 17, 18] },
-  contratos: { material: 1, ata: 8, item: 9, uasg: 6, contato: 16, validity: 10, formula: [3, 5, 12, 14], replace: [1, 2, 4, 6, 7, 8, 9, 10, 11, 18, 19] },
+  consumo: { material: 1, ata: 11, item: 12, uasg: 9, contato: 18, validity: 13, formula: [4, 7, 8, 15, 17], replace: [1, 2, 3, 6, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20, 21, 22, 23] },
+  permanente: { material: 2, ata: 10, item: 11, uasg: 8, contato: 14, validity: 12, formula: [5, 7], replace: [1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18] },
+  contratos: { material: 1, ata: 8, item: 9, uasg: 6, contato: 16, validity: 10, formula: [3, 5, 12, 14], replace: [1, 2, 4, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19] },
 };
 
 type ZipStreamObject = JSZip.JSZipObject & {
@@ -306,6 +310,7 @@ export async function updateExistingXlsx(
   const existing: ExistingSheetIdentity[] = [];
   for (const row of [...rowNodes.keys()].filter(n => n >= 3).sort((a, b) => a - b)) {
     const material = read(row, config.material);
+    if (material.trim().toUpperCase() === 'TOTAL GERAL') continue;
     let ata = read(row, config.ata);
     let item = read(row, config.item);
     if (!material && !ata && !item &&

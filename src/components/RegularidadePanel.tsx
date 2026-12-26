@@ -8,7 +8,7 @@ import { useToast } from './Toast';
 
 const fontes: Array<{ key: keyof RegularidadeFornecedor; label: string }> = [
   { key: 'receita', label: 'Situação cadastral — Receita Federal' },
-  { key: 'cadastro', label: 'Cadastro de fornecedores — Compras.gov.br' },
+  { key: 'cadastro', label: 'Cadastro no SICAF — Compras.gov.br' },
   { key: 'tcu', label: 'Licitantes inidôneos — TCU' },
   { key: 'ceis', label: 'CEIS — Portal da Transparência' },
   { key: 'cnep', label: 'CNEP — Portal da Transparência' },

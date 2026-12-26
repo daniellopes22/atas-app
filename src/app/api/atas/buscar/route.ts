@@ -9,7 +9,9 @@
  * - **Response 500**: Erro genérico sem vazamento de stack trace.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { HttpGuardError, enforceRateLimit, readJsonBody } from '@/lib/httpGuard';
 import { ARPSearchError, fetchARPItemsWithCache } from '@/lib/api';
+import { buscarNaBaseLocal } from '@/lib/sqliteIndex';
 import { getDefaultDateRange } from '@/lib/referenceDate';
 import { getReferenceDate } from '@/lib/serverReferenceDate';
 import { SearchFilters } from '@/types';
@@ -28,17 +30,19 @@ export const maxDuration = 60;
  */
 export async function POST(req: NextRequest) {
   try {
+    enforceRateLimit(req, 'buscar', 60);
     const local = isLocalDesktopRequest(req);
     if (!local && !(await getServerAccessToken(req))) return NextResponse.json({ error: 'Faça login para pesquisar atas.' }, { status: 401 });
-    const parsed = searchSchema.safeParse(await req.json());
+    const parsed = searchSchema.safeParse(await readJsonBody(req));
     if (!parsed.success) return NextResponse.json({ error: 'Dados de pesquisa inválidos.' }, { status: 400 });
-    const { codigoPdm, codigoCatmat, codigoUnidadeGerenciadoraFiltro, palavraChave, uf, esfera, dataVigenciaInicialMin, dataVigenciaInicialMax, dataVigenciaFinalMin, dataVigenciaFinalMax, apenasVigentesHoje, pagina, tamanhoPagina } = parsed.data;
+    const { codigoPdm, codigoCatmat, codigoUnidadeGerenciadoraFiltro, palavraChave, tipoItem, niFornecedor, codigoModalidadeCompra, numeroCompra, uf, esfera, dataVigenciaInicialMin, dataVigenciaInicialMax, dataVigenciaFinalMin, dataVigenciaFinalMax, apenasVigentesHoje, fonte, pagina, tamanhoPagina } = parsed.data;
 
     // Valores padrão para datas se não informadas
     let referenceDate: string;
     try {
       referenceDate = await getReferenceDate(req.signal);
     } catch (error) {
+    if (error instanceof HttpGuardError) return NextResponse.json({ error: error.message }, { status: error.status });
       return NextResponse.json({ error: error instanceof Error ? error.message : 'Não foi possível confirmar a data atual.' }, { status: 503 });
     }
     const { min, max } = getDefaultDateRange(referenceDate);
@@ -48,6 +52,10 @@ export async function POST(req: NextRequest) {
       codigoCatmat,
       codigoUnidadeGerenciadoraFiltro,
       palavraChave,
+      tipoItem,
+      niFornecedor,
+      codigoModalidadeCompra,
+      numeroCompra,
       uf,
       esfera,
       dataVigenciaInicialMin: dataVigenciaInicialMin || min,
@@ -55,6 +63,7 @@ export async function POST(req: NextRequest) {
       dataVigenciaFinalMin,
       dataVigenciaFinalMax,
       apenasVigentesHoje: apenasVigentesHoje !== false,
+      fonte,
       pagina,
       tamanhoPagina,
     };
@@ -65,11 +74,27 @@ export async function POST(req: NextRequest) {
     if (dataVigenciaFinalMin && dataVigenciaFinalMax && dataVigenciaFinalMin > dataVigenciaFinalMax) {
       return NextResponse.json({ error: 'A validade mínima não pode ser posterior à máxima.' }, { status: 400 });
     }
-    const { result, cacheStatus } = await fetchARPItemsWithCache(filters, { local, signal: req.signal, referenceDate });
-
-    return NextResponse.json({ ...result, referenceDate }, {
-      headers: { 'X-Cache': cacheStatus, 'Cache-Control': 'no-store' },
-    });
+    if (fonte === 'base-csv') {
+      const result = await buscarNaBaseLocal(filters, referenceDate);
+      return NextResponse.json({ ...result, referenceDate }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    try {
+      const { result, cacheStatus } = await fetchARPItemsWithCache(filters, { local, signal: req.signal, referenceDate });
+      return NextResponse.json({ ...result, referenceDate }, {
+        headers: { 'X-Cache': cacheStatus, 'Cache-Control': 'no-store' },
+      });
+    } catch (error) {
+      // API fora do ar ou lenta: responde pela base local CSV oficial,
+      // declarando a fonte e a data da base em vez de falhar a pesquisa.
+      try {
+        const result = await buscarNaBaseLocal(filters, referenceDate);
+        return NextResponse.json({ ...result, referenceDate, apiIndisponivel: true }, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      } catch {
+        throw error;
+      }
+    }
   } catch (error: unknown) {
     if (error instanceof ARPSearchError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

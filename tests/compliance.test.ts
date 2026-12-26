@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { consultarRegularidade } from '../src/lib/complianceApi';
+
+vi.mock('../src/lib/sancoesBase', () => ({
+  consultarSancoesBase: vi.fn(async () => ({ situacao: 'nao_configurado', detalhes: ['Base mensal indisponível no teste.'] })),
+}));
 import { POST } from '../src/app/api/fornecedores/regularidade/route';
 
 vi.mock('../src/lib/serverAuth', () => ({ getServerAccessToken: vi.fn(async () => null) }));

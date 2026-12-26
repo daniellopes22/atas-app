@@ -1,3 +1,7 @@
+/**
+ * @module lib/existingOds
+ * Atualização de planilha ODS existente preservando o arquivo original.
+ */
 import JSZip from 'jszip';
 import type { ARPItem, SheetType } from '@/types';
 import { planExistingSheetUpdates, type ExistingSheetIdentity } from './existingSheetIdentity';
@@ -16,9 +20,9 @@ const MAX_COLS = 16384;
 const MAX_CELLS = 1000000;
 const MAX_OCCUPIED_ROWS = 100000;
 const REPLACE_COLUMNS: Record<SheetType, number[]> = {
-  consumo: [0, 1, 2, 5, 8, 9, 10, 11, 12, 13, 18, 19, 20, 21, 22],
-  permanente: [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 15, 16, 17],
-  contratos: [0, 1, 3, 5, 6, 7, 8, 9, 10, 17, 18],
+  consumo: [0, 1, 2, 5, 8, 9, 10, 11, 12, 13, 15, 17, 18, 19, 20, 21, 22],
+  permanente: [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17],
+  contratos: [0, 1, 3, 5, 6, 7, 8, 9, 10, 12, 15, 16, 17, 18],
 };
 
 function fail(message: string): never {
@@ -446,7 +450,7 @@ function write(cell: Element, value: string | number, formula: boolean): void {
     const expression = value.slice(1).replace(/\b(\$?[A-Z]{1,3}\$?\d+)\b/g, '[.$1]').replace(/,/g, ';');
     cell.setAttributeNS(TABLE, 'table:formula', `of:=${expression}`);
     cell.setAttributeNS(OFFICE, 'office:value-type', 'float');
-    cell.setAttributeNS(OFFICE, 'office:value', '0');
+    cell.removeAttributeNS(OFFICE, 'office:value');
   } else if (typeof value === 'number' && Number.isFinite(value)) {
     cell.setAttributeNS(OFFICE, 'office:value-type', 'float');
     cell.setAttributeNS(OFFICE, 'office:value', String(value));
@@ -542,6 +546,8 @@ export async function updateExistingOds(
     if ((existing.length + numbers.size) * (items.length + ranges.length) > 20000000) {
       fail('a quantidade de itens, linhas e mesclagens excede o limite de processamento seguro.');
     }
+    const materialColumn = type === 'permanente' ? 1 : 0;
+    if (cellText(row.byColumn.get(materialColumn)).trim().toUpperCase() === 'TOTAL GERAL') continue;
     for (const rowNumber of numbers) {
       const { values, unresolved } = identityValues(row, rowNumber, identityColumns, ranges);
       const identity = { ata: values[0], item: values[1], uasg: uasg(values[2]),

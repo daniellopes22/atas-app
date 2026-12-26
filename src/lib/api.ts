@@ -28,6 +28,11 @@ const searchResultSchema = z.object({
   paginasRestantes: z.number().int().nonnegative().nullable(),
   pagina: z.number().int().positive(),
   esferaNaoConfirmada: z.number().int().nonnegative(),
+  buscaAmpla: z.object({
+    paginasVarridas: z.number().int().nonnegative(),
+    totalPaginasFonte: z.number().int().nonnegative(),
+    parcial: z.boolean(),
+  }).optional(),
 });
 
 type SearchResult = z.infer<typeof searchResultSchema>;
@@ -67,7 +72,7 @@ interface APIResponse {
   paginasRestantes: number;
 }
 
-interface RawARPItem {
+export interface RawARPItem {
   // Apenas campos que sÃ£o realmente Ãºnicos na resposta da API
   numeroControlePncpAta: string;
   numeroAtaRegistroPreco: string;
@@ -115,7 +120,7 @@ interface RawARPItem {
  * Consulta itens de Atas de Registro de Preços na API pública do Compras.gov.br.
  *
  * @description Executa requisição GET em `2_consultarARPItem` com tamanho de página selecionado.
- * Na versão web o timeout é de 55s; na versão local, aguarda a resposta ou cancelamento.
+ * Timeout de 55s por página também no modo local: sem teto, a contingência pela base CSV nunca entrava quando a API travava (evidência em 26/12/2026, busca sem resposta por 4 min).
  * Após o mapeamento para `ARPItem`,
  * aplica refinamento client-side para `palavraChave` e `apenasVigentesHoje`.
  *
@@ -123,95 +128,167 @@ interface RawARPItem {
  * @returns {Promise<ARPItem[]>} Lista de itens normalizados
  * @throws {ARPSearchError} Quando a API excede o timeout ou retorna erro HTTP/rede
  */
-export async function fetchARPItems(filters: SearchFilters, options: { local?: boolean; signal?: AbortSignal; referenceDate?: string } = {}): Promise<{ items: ARPItem[]; totalPaginas: number; paginasNavegaveis: number; totalRegistros: number; paginasRestantes: number | null; pagina: number; esferaNaoConfirmada: number }> {
-  const params = new URLSearchParams();
+function normalizeSearchText(value: string): string {
+  return value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Busca ampla por especificação: cada termo digitado precisa aparecer na
+ * descrição (ou PDM, órgão, fornecedor, número da ata/controle PNCP).
+ * "computador 16gb ssd" encontra a descrição com essas características,
+ * mesmo com o CATMAT genérico. Espaços dentro da especificação são
+ * ignorados ("16 GB" casa com "16gb").
+ */
+export function matchesKeyword(item: ARPItem, palavraChave: string): boolean {
+  const terms = normalizeSearchText(palavraChave).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const haystack = normalizeSearchText([
+    item.descricaoItem, item.nomePdm, item.marcaModelo, item.orgaoNome,
+    item.nomeRazaoSocialFornecedor, item.numeroAta, item.numeroControlePncpAta,
+  ].filter(Boolean).join(' '));
+  const compact = haystack.replace(/[^a-z0-9]/g, '');
+  return terms.every(term => haystack.includes(term) || compact.includes(term.replace(/[^a-z0-9]/g, '')));
+}
+
+export interface BuscaAmplaInfo {
+  paginasVarridas: number;
+  totalPaginasFonte: number;
+  parcial: boolean;
+}
+
+export async function fetchARPItems(filters: SearchFilters, options: { local?: boolean; signal?: AbortSignal; referenceDate?: string } = {}): Promise<{ items: ARPItem[]; totalPaginas: number; paginasNavegaveis: number; totalRegistros: number; paginasRestantes: number | null; pagina: number; esferaNaoConfirmada: number; buscaAmpla?: BuscaAmplaInfo }> {
   if ((!filters.dataVigenciaInicialMin || !filters.dataVigenciaInicialMax) && !options.referenceDate) {
     throw new ARPSearchError('Não foi possível confirmar a data atual para definir o período de busca.', 503);
   }
   const defaults = options.referenceDate ? getDefaultDateRange(options.referenceDate) : undefined;
-  
-  if (filters.codigoPdm) params.append('codigoPdm', filters.codigoPdm);
-  if (filters.codigoCatmat) params.append('codigoItem', filters.codigoCatmat);
-  if (filters.codigoUnidadeGerenciadoraFiltro) params.append('codigoUnidadeGerenciadora', filters.codigoUnidadeGerenciadoraFiltro);
-  params.append('dataVigenciaInicialMin', filters.dataVigenciaInicialMin || defaults!.min);
-  params.append('dataVigenciaInicialMax', filters.dataVigenciaInicialMax || defaults!.max);
-  
-  params.append('pagina', String(filters.pagina || 1));
   const pageSize = filters.tamanhoPagina ?? 10;
-  params.append('tamanhoPagina', String(pageSize));
+  const pagina = filters.pagina || 1;
 
-  try {
+  const baseParams = new URLSearchParams();
+  if (filters.codigoPdm) baseParams.append('codigoPdm', filters.codigoPdm);
+  if (filters.codigoCatmat) baseParams.append('codigoItem', filters.codigoCatmat);
+  if (filters.codigoUnidadeGerenciadoraFiltro) baseParams.append('codigoUnidadeGerenciadora', filters.codigoUnidadeGerenciadoraFiltro);
+  if (filters.tipoItem) baseParams.append('tipoItem', filters.tipoItem);
+  if (filters.niFornecedor) baseParams.append('niFornecedor', filters.niFornecedor);
+  if (filters.codigoModalidadeCompra) baseParams.append('codigoModalidadeCompra', filters.codigoModalidadeCompra);
+  if (filters.numeroCompra) baseParams.append('numeroCompra', filters.numeroCompra);
+  baseParams.append('dataVigenciaInicialMin', filters.dataVigenciaInicialMin || defaults!.min);
+  baseParams.append('dataVigenciaInicialMax', filters.dataVigenciaInicialMax || defaults!.max);
+
+  async function fetchPage(page: number, size: number): Promise<APIResponse> {
+    const params = new URLSearchParams(baseParams);
+    params.append('pagina', String(page));
+    params.append('tamanhoPagina', String(size));
     const response = await axios.get<APIResponse>(`${API_BASE}?${params.toString()}`, {
-      timeout: options.local ? 0 : SEARCH_TIMEOUT_MS,
+      timeout: SEARCH_TIMEOUT_MS,
       signal: options.signal,
       headers: { 'Accept': 'application/json' },
     });
     if (!Array.isArray(response.data?.resultado) || !Number.isInteger(response.data.totalPaginas) || !Number.isInteger(response.data.totalRegistros)) {
       throw new ARPSearchError('O Portal de Compras retornou dados inválidos. Tente novamente mais tarde.', 502);
     }
-    const items = response.data.resultado;
-    
-    // Mapear campos da API para nossa interface
-    let mappedItems = items.map(mapRawToARPItem);
-    
-    // Filtro local por palavra-chave na descriÃ§Ã£o
-    if (filters.palavraChave) {
-      const keyword = filters.palavraChave.toLowerCase();
-      mappedItems = mappedItems.filter((item: ARPItem) => 
-        item.descricaoItem?.toLowerCase().includes(keyword) ||
-        item.marcaModelo?.toLowerCase().includes(keyword) ||
-        item.numeroAta?.toLowerCase().includes(keyword) ||
-        item.numeroControlePncpAta?.toLowerCase().includes(keyword)
-      );
-    }
+    return response.data;
+  }
 
-    // Filtro: apenas atas vigentes hoje
+  async function applyLocalFilters(input: ARPItem[]): Promise<{ items: ARPItem[]; esferaNaoConfirmada: number }> {
+    let mappedItems = input;
+    if (filters.palavraChave) {
+      mappedItems = mappedItems.filter(item => matchesKeyword(item, filters.palavraChave!));
+    }
     if (filters.apenasVigentesHoje) {
       if (!options.referenceDate) throw new ARPSearchError('Não foi possível confirmar a data atual para verificar a vigência.', 503);
-      mappedItems = mappedItems.filter((item: ARPItem) => {
-          const dataFinal = item.dataVigenciaFinal?.slice(0, 10);
-          return !!dataFinal && dataFinal >= options.referenceDate!;
+      mappedItems = mappedItems.filter(item => {
+        const dataInicial = item.dataVigenciaInicial?.slice(0, 10);
+        const dataFinal = item.dataVigenciaFinal?.slice(0, 10);
+        return !item.itemExcluido && !item.ataExcluido && !!dataFinal &&
+          dataFinal >= options.referenceDate! &&
+          (!dataInicial || dataInicial <= options.referenceDate!);
       });
     }
-
-      if (filters.dataVigenciaFinalMin || filters.dataVigenciaFinalMax) {
-        mappedItems = mappedItems.filter(item => {
-          const end = item.dataVigenciaFinal?.slice(0, 10);
-          return !!end && (!filters.dataVigenciaFinalMin || end >= filters.dataVigenciaFinalMin) &&
-            (!filters.dataVigenciaFinalMax || end <= filters.dataVigenciaFinalMax);
-        });
+    if (filters.dataVigenciaFinalMin || filters.dataVigenciaFinalMax) {
+      mappedItems = mappedItems.filter(item => {
+        const end = item.dataVigenciaFinal?.slice(0, 10);
+        return !!end && (!filters.dataVigenciaFinalMin || end >= filters.dataVigenciaFinalMin) &&
+          (!filters.dataVigenciaFinalMax || end <= filters.dataVigenciaFinalMax);
+      });
+    }
+    if (filters.uf) {
+      try {
+        const codigos = await consultarUasgsUf(filters.uf, options.signal);
+        mappedItems = mappedItems.filter(item => pertenceAUf(codigos, item.codigoUnidadeGerenciadora));
+      } catch (error) {
+        console.error('Erro ao consultar UASGs por UF:', error);
+        throw new ARPSearchError('Não foi possível verificar as unidades do estado escolhido. Tente novamente.', 502);
       }
-
-      if (filters.uf) {
+    }
+    let esferaNaoConfirmada = 0;
+    if (filters.esfera.length < 3) {
+      const codigos = [...new Set(mappedItems.map(item => item.codigoUnidadeGerenciadora))];
+      const esferas = new Map(await Promise.all(codigos.map(async codigo => {
         try {
-          const codigos = await consultarUasgsUf(filters.uf, options.signal);
-          mappedItems = mappedItems.filter(item => pertenceAUf(codigos, item.codigoUnidadeGerenciadora));
+          return [codigo, await consultarEsfera(codigo)] as const;
         } catch (error) {
-          console.error('Erro ao consultar UASGs por UF:', error);
-          throw new ARPSearchError('Não foi possível verificar as unidades do estado escolhido. Tente novamente.', 502);
+          console.error('Não foi possível consultar a esfera da UASG:', codigo, error);
+          return [codigo, undefined] as const;
         }
-      }
+      })));
+      mappedItems = mappedItems.filter(item => {
+        const esfera = esferas.get(item.codigoUnidadeGerenciadora);
+        if (!esfera) { esferaNaoConfirmada++; return false; }
+        item.esfera = esfera;
+        return filters.esfera.includes(esfera);
+      });
+    }
+    return { items: mappedItems, esferaNaoConfirmada };
+  }
 
-      let esferaNaoConfirmada = 0;
-      if (filters.esfera.length < 3) {
-        const codigos = [...new Set(mappedItems.map(item => item.codigoUnidadeGerenciadora))];
-        const esferas = new Map(await Promise.all(codigos.map(async codigo => {
-          try {
-            return [codigo, await consultarEsfera(codigo)] as const;
-          } catch (error) {
-            console.error('Não foi possível consultar a esfera da UASG:', codigo, error);
-            return [codigo, undefined] as const;
-          }
-        })));
-        mappedItems = mappedItems.filter(item => {
-          const esfera = esferas.get(item.codigoUnidadeGerenciadora);
-          if (!esfera) { esferaNaoConfirmada++; return false; }
-          item.esfera = esfera;
-          return filters.esfera.includes(esfera);
-        });
-      }
-      const totalPaginas = Math.max(response.data.totalPaginas, Math.ceil(response.data.totalRegistros / pageSize));
-      return { items: mappedItems, totalPaginas: response.data.totalPaginas, paginasNavegaveis: totalPaginas, totalRegistros: response.data.totalRegistros, paginasRestantes: Number.isInteger(response.data.paginasRestantes) ? response.data.paginasRestantes : null, pagina: filters.pagina || 1, esferaNaoConfirmada };
+  try {
+    // Busca ampla: sem código PDM/CATMAT, a palavra-chave é varrida em
+    // várias páginas da fonte (a API não filtra por descrição).
+    const buscaAmpla = Boolean(filters.palavraChave?.trim());
+    if (!buscaAmpla) {
+      const data = await fetchPage(pagina, pageSize);
+      const { items, esferaNaoConfirmada } = await applyLocalFilters(data.resultado.map(mapRawToARPItem));
+      const totalPaginas = Math.max(data.totalPaginas, Math.ceil(data.totalRegistros / pageSize));
+      return { items, totalPaginas: data.totalPaginas, paginasNavegaveis: totalPaginas, totalRegistros: data.totalRegistros, paginasRestantes: Number.isInteger(data.paginasRestantes) ? data.paginasRestantes : null, pagina, esferaNaoConfirmada };
+    }
+
+    const scanPageSize = 500;
+    const maxScanPages = 12;
+    const startedAt = Date.now();
+    const first = await fetchPage(1, scanPageSize);
+    const totalPaginasFonte = Math.max(first.totalPaginas, Math.ceil(first.totalRegistros / scanPageSize));
+    const pagesToScan = Math.min(totalPaginasFonte, maxScanPages);
+    const collected: ARPItem[] = first.resultado.map(mapRawToARPItem);
+    let paginasVarridas = 1;
+    for (let start = 2; start <= pagesToScan; start += 3) {
+      if (!options.local && Date.now() - startedAt > 40_000) break;
+      const batch = [start, start + 1, start + 2].filter(page => page <= pagesToScan);
+      const results = await Promise.all(batch.map(page => fetchPage(page, scanPageSize)));
+      for (const data of results) collected.push(...data.resultado.map(mapRawToARPItem));
+      paginasVarridas += batch.length;
+    }
+    const seen = new Set<string>();
+    const unique = collected.filter(item => {
+      const key = [item.numeroControlePncpAta, item.numeroAta, item.numeroItem, item.niFornecedor, item.codigoUnidadeGerenciadora].join('|');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const { items: matched, esferaNaoConfirmada } = await applyLocalFilters(unique);
+    const totalRegistros = matched.length;
+    const paginasNavegaveis = Math.max(1, Math.ceil(totalRegistros / pageSize));
+    const items = matched.slice((pagina - 1) * pageSize, pagina * pageSize);
+    return {
+      items,
+      totalPaginas: paginasNavegaveis,
+      paginasNavegaveis,
+      totalRegistros,
+      paginasRestantes: null,
+      pagina,
+      esferaNaoConfirmada,
+      buscaAmpla: { paginasVarridas, totalPaginasFonte, parcial: paginasVarridas < totalPaginasFonte },
+    };
   } catch (error) {
     if (error instanceof ARPSearchError) throw error;
     console.error('Erro ao buscar itens ARP:', error);
@@ -230,7 +307,7 @@ export async function fetchARPItems(filters: SearchFilters, options: { local?: b
  * @param {RawARPItem} raw - Objeto retornado em `resultado[]` pela API Compras.gov.br
  * @returns {ARPItem} Item padronizado no modelo de domínio da aplicação
  */
-function mapRawToARPItem(raw: RawARPItem): ARPItem {
+export function mapRawToARPItem(raw: RawARPItem): ARPItem {
   return {
     // Campos diretos da API (Ãºnicos)
     numeroControlePncpAta: raw.numeroControlePncpAta || '',
@@ -318,6 +395,6 @@ export async function fetchARPItemDetails(numeroControlePncpAta: string): Promis
 }
 
 // Re-export from links.ts
-export { enrichWithPncpLinks, enrichWithSaldoAdesao, calcularSaldoAdesao, formatContatoPlanilha } from './links';
+export { enrichWithPncpLinks, calcularSaldoAdesao, formatContatoPlanilha } from './links';
 export { fetchFornecedorContato } from './supplierData';
   

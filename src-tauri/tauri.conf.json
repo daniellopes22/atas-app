@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Atas app",
+  "version": "0.2.0",
+  "identifier": "br.gov.atasapp",
+  "build": {
+    "frontendDist": "../out",
+    "devUrl": "http://localhost:3000",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Atas app — Pesquisa de Atas de Registro de Preços",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 640
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["appimage"],
+    "category": "Office",
+    "shortDescription": "Pesquisa de atas para adesão (carona), local e portátil",
+    "longDescription": "Encontra itens de Atas de Registro de Preços passíveis de adesão, com aceite, quantitativo remanescente e adesões autorizadas, direto das fontes oficiais e da base local CSV."
+  }
+}

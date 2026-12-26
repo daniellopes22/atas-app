@@ -1,3 +1,7 @@
+/**
+ * @module lib/referenceDate
+ * Data de referência oficial e intervalos padrão de vigência.
+ */
 export function dateFromHttpHeader(header: string): string {
   const timestamp = Date.parse(header);
   if (!Number.isFinite(timestamp)) throw new Error('Data inválida informada pelo Portal de Compras.');

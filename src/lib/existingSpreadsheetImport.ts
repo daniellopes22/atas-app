@@ -1,3 +1,7 @@
+/**
+ * @module lib/existingSpreadsheetImport
+ * Importação de itens de planilha existente para a seleção.
+ */
 import JSZip from 'jszip';
 import type { ARPItem, SheetType } from '@/types';
 import { getSheetMapper } from './sheetMapping';
@@ -48,7 +52,14 @@ function digits(value: string): string {
 }
 
 function number(value: string): number {
-  const normalized = value.replace(/\s/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  const compact = value.replace(/\s/g, '');
+  // Célula numérica 1.234 chega como "1.234" e é decimal; milhar pt-BR só é
+  // inequívoco com vírgula decimal ("1.234,56") ou vários grupos ("1.234.567").
+  const normalized = compact.includes(',')
+    ? compact.replace(/\./g, '').replace(',', '.')
+    : /^\d{1,3}(\.\d{3}){2,}$/.test(compact)
+      ? compact.replace(/\./g, '')
+      : compact;
   const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }

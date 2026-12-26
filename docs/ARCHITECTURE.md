@@ -2,7 +2,7 @@
 
 Visão geral estruturada segundo os modelos **Arc42** e **C4 Model**. Para o fluxo de adesão da versão de trabalho, consulte [Consulta de adesão e saldo](./ADESOES.md).
 
-> As melhorias posteriores à `v0.1.1` descritas neste documento ainda não tiveram seu código publicado no GitHub. Consulte o histórico de versões e a documentação de adesão para distinguir o código publicado da versão local.
+> Estado em 26/12/2026: versão publicada `v0.1.1`; o trabalho posterior está em pull request aguardando revisão/merge. Módulos atuais incluem base local CSV com contingência (`src/lib/csvBase.ts`), triagem CEIS/CNEP pela base mensal oficial (`src/lib/sancoesBase.ts`), cadastro no SICAF e regularidade (`src/lib/complianceApi.ts`), preço praticado e unidades participantes, buscas salvas e urgência de vigência (`src/lib/buscasSalvas.ts`, `src/lib/vigenciaUrgencia.ts`) e a fundação Tauri (`src-tauri/`, plano em [MIGRACAO-TAURI.md](./MIGRACAO-TAURI.md), fases seguintes não implementadas).
 
 ---
 

@@ -1,3 +1,7 @@
+/**
+ * @module lib/sheetBalance
+ * Fórmulas e valores de saldo gravados nas planilhas.
+ */
 import type { ARPItem } from '@/types';
 
 export const balanceHeaders = [
@@ -20,6 +24,7 @@ export function balanceValues(item: ARPItem): Array<string | number> {
       ? 'Não confirmado' : saldo.saldoDisponivelOrgao ?? saldo.disponivelParaOrgao ?? 'Não calculado',
     saldo?.saldoGlobalInformadoPortal ?? 'Não informado',
     !saldo ? 'Não consultado' :
+      saldo.aceitaAdesao === false ? 'Não permite adesão (Portal)' :
       !validado ? 'Estimativa legal — não confirmada' :
         saldo.quantidadeAceitaCompleta === false ? 'Consulta incompleta — saldo não confirmado' :
           saldo.statusValidacao === 'validado_sem_adesoes'

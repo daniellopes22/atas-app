@@ -18,12 +18,19 @@ import HealthStatusBanner from '@/components/HealthStatusBanner';
 import { useDashboardShell } from '@/components/DashboardShell';
 import { marcaResponseSchema, saldoAdesaoSchema } from '@/lib/validation';
 import { getDefaultDateRange, getDefaultValidityRange } from '@/lib/referenceDate';
+import { OnboardingCard } from '@/components/OnboardingCard';
+import { SavedSearches } from '@/components/SavedSearches';
+import { SelectionBar } from '@/components/SelectionBar';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { useToast } from '@/components/Toast';
+import { useFocusTrap } from '@/components/useFocusTrap';
+import { buscarAtas } from '@/lib/desktop';
 
 // Force dynamic rendering for this page
 export const dynamic = 'force-dynamic';
 
 const searchFilterKeys = [
-  'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'uf', 'esfera',
+  'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'tipoItem', 'niFornecedor', 'codigoModalidadeCompra', 'numeroCompra', 'uf', 'esfera',
   'dataVigenciaInicialMin', 'dataVigenciaInicialMax', 'dataVigenciaFinalMin', 'dataVigenciaFinalMax',
   'apenasVigentesHoje', 'pagina', 'tamanhoPagina',
 ];
@@ -49,6 +56,10 @@ function readSearchFilters(params: URLSearchParams, referenceDate: string): Sear
     codigoCatmat: params.get('codigoCatmat') || '',
     codigoUnidadeGerenciadoraFiltro: params.get('codigoUnidadeGerenciadoraFiltro') || '',
     palavraChave: params.get('palavraChave') || '',
+    tipoItem: params.get('tipoItem') || '',
+    niFornecedor: params.get('niFornecedor') || '',
+    codigoModalidadeCompra: params.get('codigoModalidadeCompra') || '',
+    numeroCompra: params.get('numeroCompra') || '',
     uf: params.get('uf') || '',
     esfera: spheres.length ? spheres : ['F'],
     dataVigenciaInicialMin: params.get('dataVigenciaInicialMin') || min,
@@ -64,7 +75,7 @@ function readSearchFilters(params: URLSearchParams, referenceDate: string): Sear
 function writeSearchFilters(params: URLSearchParams, filters: SearchFilters): void {
   searchFilterKeys.forEach(key => params.delete(key));
   const textFields: Array<keyof SearchFilters> = [
-    'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'uf',
+    'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'tipoItem', 'niFornecedor', 'codigoModalidadeCompra', 'numeroCompra', 'uf',
     'dataVigenciaInicialMin', 'dataVigenciaInicialMax', 'dataVigenciaFinalMin', 'dataVigenciaFinalMax',
   ];
   textFields.forEach(key => {
@@ -83,17 +94,21 @@ function readResultFilters(params: URLSearchParams): ResultFilters {
     'price', 'price-desc', 'quantity', 'quantity-asc', 'balance', 'balance-asc', 'validity', 'validity-asc',
   ];
   const minDays = Number(params.get('resultMinDays'));
+  const maxDays = Number(params.get('resultMaxDays'));
   return {
     text: params.get('resultText') || '',
+    onlyAcceptsAdhesion: params.get('resultOnlyAcceptsAdhesion') !== 'false',
     onlyAvailable: params.get('resultOnlyAvailable') === 'true',
     over60Days: params.get('resultOver60Days') === 'true',
     minDays: [0, 30, 60, 90].includes(minDays) ? minDays as ResultFilters['minDays'] : undefined,
+    maxDays: [0, 30, 60, 90].includes(maxDays) ? maxDays as ResultFilters['maxDays'] : undefined,
     sort: validSorts.includes(sort as ResultFilters['sort']) ? sort as ResultFilters['sort'] : initialResultFilters.sort,
   };
 }
 
 export default function BuscarPage() {
   const { setSelectedCount } = useDashboardShell();
+  const { showToast } = useToast();
   const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -105,8 +120,11 @@ export default function BuscarPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [slowSearch, setSlowSearch] = useState(false);
   const [unknownSpheres, setUnknownSpheres] = useState(0);
+  const [buscaAmpla, setBuscaAmpla] = useState<{ paginasVarridas: number; totalPaginasFonte: number; parcial: boolean } | null>(null);
+  const [baseCsvInfo, setBaseCsvInfo] = useState<{ atualizadaEm: string | null; itensVigentes: number; apiIndisponivel?: boolean } | null>(null);
   const searchController = useRef<AbortController | null>(null);
   const balanceController = useRef<AbortController | null>(null);
+  const closeItemDetailsRef = useRef<() => void>(() => {});
   const brandController = useRef<AbortController | null>(null);
   const [balanceStatus, setBalanceStatus] = useState<Record<string, 'loading' | 'done' | 'error'>>({});
   const [brandStatus, setBrandStatus] = useState<Record<string, 'loading' | 'done' | 'none' | 'ambiguous' | 'error'>>({});
@@ -144,6 +162,9 @@ export default function BuscarPage() {
   const [dateError, setDateError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<Array<{ index: number; numeroAta: string; numeroItem: number }> | null>(null);
   const [resolvingDuplicates, setResolvingDuplicates] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const duplicatesDialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(duplicatesDialogRef, duplicates !== null);
 
   useEffect(() => {
     let savedUasg = '';
@@ -162,7 +183,7 @@ export default function BuscarPage() {
       if (saved) {
         const selection = readSelection(saved);
         for (const [key, item] of Object.entries(selection)) {
-          if (item.saldoAdesao && (item.saldoAdesao.uasgProprioOrgao || '') !== savedUasg) selection[key] = { ...item, saldoAdesao: undefined };
+          if (item.saldoAdesao) selection[key] = { ...item, saldoAdesao: undefined };
           if (item.uasgReferenciaLimiteManual !== savedUasg) selection[key] = { ...selection[key], limiteManualAdesao: undefined, justificativaLimiteManual: undefined, uasgReferenciaLimiteManual: undefined };
         }
         setSelectedRecords(selection);
@@ -198,7 +219,7 @@ export default function BuscarPage() {
         document.getElementById('palavraChave')?.focus();
       }
       if (event.key === 'Escape') {
-        setDetailItem(null);
+        closeItemDetailsRef.current();
         if (showPicker) setShowPicker(false);
         if (duplicates && !resolvingDuplicates) setDuplicates(null);
       }
@@ -247,7 +268,7 @@ export default function BuscarPage() {
         try {
           const response = await fetch('/api/atas/adesoes', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-            body: JSON.stringify({ numeroAta: item.numeroAtaRegistroPreco, unidadeGerenciadora: item.codigoUnidadeGerenciadora, numeroItem: item.numeroItem, quantidadeAta: item.quantidadeAta, uasgProprioOrgao: uasgOrgao || undefined }),
+            body: JSON.stringify({ numeroAta: item.numeroAtaRegistroPreco, unidadeGerenciadora: item.codigoUnidadeGerenciadora, numeroItem: item.numeroItem, quantidadeAta: item.quantidadeAta, uasgProprioOrgao: uasgOrgao || undefined, maximoAdesao: item.maximoAdesao || undefined }),
           });
           if (!response.ok) throw new Error('Consulta de adesões não concluída.');
           const data = await response.json();
@@ -336,19 +357,7 @@ export default function BuscarPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/atas/buscar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(filters),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.error || 'Erro ao buscar itens');
-      }
-
-      const data = await response.json();
+      const data = await buscarAtas(filters, referenceDate || new Date().toISOString().slice(0, 10), controller.signal);
       if (controller.signal.aborted) return;
       if (typeof data.referenceDate !== 'string') throw new Error('O Portal não informou a data de referência da pesquisa.');
       setReferenceDate(data.referenceDate);
@@ -370,6 +379,8 @@ export default function BuscarPage() {
       loadBalances(data.items || []);
       loadBrands(data.items || []);
       setUnknownSpheres(data.esferaNaoConfirmada || 0);
+      setBuscaAmpla(data.buscaAmpla || null);
+      setBaseCsvInfo(data.fonte === 'base-csv' && data.baseCsv ? { ...data.baseCsv, apiIndisponivel: data.apiIndisponivel } : null);
       setPageInfo({ pagina: data.pagina, totalPaginas: data.paginasNavegaveis });
       setLastFilters(filters);
     } catch (err: unknown) {
@@ -383,7 +394,7 @@ export default function BuscarPage() {
       setSlowSearch(false);
       setIsLoading(false);
     }
-  }, [loadBalances, loadBrands, queryString, router]);
+  }, [loadBalances, loadBrands, queryString, referenceDate, router]);
 
   useEffect(() => {
     if (!referenceDate) return;
@@ -424,10 +435,13 @@ export default function BuscarPage() {
     setResultFilters(filters);
     const params = new URLSearchParams(queryString);
     params.set('resultText', filters.text);
+    params.set('resultOnlyAcceptsAdhesion', String(filters.onlyAcceptsAdhesion));
     params.set('resultOnlyAvailable', String(filters.onlyAvailable));
     params.set('resultOver60Days', String(filters.over60Days));
     if (filters.minDays !== undefined) params.set('resultMinDays', String(filters.minDays));
     else params.delete('resultMinDays');
+    if (filters.maxDays) params.set('resultMaxDays', String(filters.maxDays));
+    else params.delete('resultMaxDays');
     params.set('resultSort', filters.sort);
     router.replace(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
@@ -445,7 +459,7 @@ export default function BuscarPage() {
     const params = new URLSearchParams(queryString);
     params.set('detail', key);
     params.delete('detailTab');
-    window.history.pushState(null, '', `/buscar?${params.toString()}${window.location.hash}`);
+    router.push(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
 
   const closeItemDetails = () => {
@@ -453,8 +467,10 @@ export default function BuscarPage() {
     const params = new URLSearchParams(queryString);
     params.delete('detail');
     params.delete('detailTab');
-    window.history.pushState(null, '', `/buscar?${params.toString()}${window.location.hash}`);
+    router.replace(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
+
+  closeItemDetailsRef.current = closeItemDetails;
 
   const handleSelectionChange = useCallback((selected: Record<string, boolean>) => {
     setSelectedRecords(previous => {
@@ -490,9 +506,7 @@ export default function BuscarPage() {
     return { added: incoming.size, duplicates };
   }, [selectedRecords]);
 
-  const handleClearSelection = () => {
-    if (window.confirm('Deseja limpar todos os itens selecionados?')) setSelectedRecords({});
-  };
+  const handleClearSelection = () => setConfirmClearOpen(true);
 
   const aplicarUasg = () => {
     if (uasgRascunho === uasgOrgao) return;
@@ -516,7 +530,16 @@ export default function BuscarPage() {
     setUasgOrgao(uasgRascunho);
   };
 
-  const filteredItems = useMemo(() => referenceDate ? filterResults(items, resultFilters, referenceDate) : [], [items, resultFilters, referenceDate]);
+  const pendingBalanceKeys = useMemo(
+    () => new Set(Object.entries(balanceStatus).filter(([, state]) => state === 'loading').map(([key]) => key)),
+    [balanceStatus],
+  );
+  const filteredItems = useMemo(
+    () => referenceDate ? filterResults(items, resultFilters, referenceDate, pendingBalanceKeys) : [],
+    [items, resultFilters, referenceDate, pendingBalanceKeys],
+  );
+  const balanceDone = Object.values(balanceStatus).filter(state => state !== 'loading').length;
+  const balanceTotal = items.length;
   const selectedARPItems = Object.values(selectedRecords);
   const visibleSelectedCount = filteredItems.filter(item => selectedItems[itemSelectionKey(item)]).length;
   useEffect(() => {
@@ -535,7 +558,7 @@ export default function BuscarPage() {
     }
 
     if (selectedARPItems.length === 0) {
-      alert('Selecione pelo menos um item');
+      showToast('info', 'Selecione pelo menos um item na pesquisa para incluir na planilha.');
       return false;
     }
 
@@ -560,9 +583,9 @@ export default function BuscarPage() {
         return false;
       }
       if (result.success) {
-        alert(result.updatedRows === 0
+        showToast('success', result.updatedRows === 0
           ? 'Todos os itens já constam na planilha. Nenhuma linha foi inserida.'
-          : `${result.updatedRows} linha(s) inserida(s)${result.updatedRange ? `: ${result.updatedRange}` : ''}. Confira o resultado na planilha.`);
+          : `${result.updatedRows} linha(s) inserida(s)${result.updatedRange ? `: ${result.updatedRange}` : ''}. Confira o resultado na planilha.`, 8000);
         setDuplicates(null);
         setSelectedRecords({});
         return true;
@@ -570,7 +593,7 @@ export default function BuscarPage() {
         throw new Error(result.error || 'Não foi possível inserir os itens.');
       }
     } catch (err: unknown) {
-      alert(`Erro: ${err instanceof Error ? err.message : 'Erro inesperado'}`);
+      showToast('error', `Não foi possível incluir na planilha. Sua seleção continua intacta; confira a conexão e tente de novo. ${err instanceof Error ? err.message : ''}`.trim(), 8000);
       throw err;
     }
   };
@@ -606,7 +629,7 @@ export default function BuscarPage() {
         const blob = await exportStandardWorkbook(selectedARPItems, sheetType);
         downloadExcel(blob, 'Controle-de-Atas.xlsx');
       } catch (error) {
-        alert(`Não foi possível criar a planilha: ${error instanceof Error ? error.message : 'erro inesperado'}`);
+        showToast('error', `Não foi possível criar a planilha para baixar. Sua seleção continua intacta; tente de novo. ${error instanceof Error ? error.message : ''}`.trim(), 8000);
       }
       return;
     }
@@ -635,12 +658,12 @@ export default function BuscarPage() {
         params.set('provider', result.provider);
         if (connectedSpreadsheet?.driveId) params.set('driveId', connectedSpreadsheet.driveId);
         router.push(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
-        alert('Planilha padrão criada e conectada. Já pode adicionar itens.');
+        showToast('success', 'Planilha padrão criada e conectada. Já pode adicionar itens.');
       } else {
-        alert(`Erro: ${result.error}`);
+        showToast('error', `Não foi possível criar a planilha online. Você ainda pode baixar o arquivo ou copiar para colar. ${result.error || ''}`.trim(), 8000);
       }
     } catch (err: unknown) {
-      alert(`Erro: ${err instanceof Error ? err.message : 'Erro inesperado'}`);
+      showToast('error', `Não foi possível criar a planilha online. Você ainda pode baixar o arquivo ou copiar para colar. ${err instanceof Error ? err.message : ''}`.trim(), 8000);
     }
   };
 
@@ -653,13 +676,15 @@ export default function BuscarPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 ${selectedARPItems.length > 0 ? 'pb-24' : ''}`}>
       <section>
         <p className="text-sm font-semibold uppercase tracking-wide text-blue-800">Compras públicas</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Encontre uma Ata de Registro de Preços</h1>
         <p className="mt-2 max-w-3xl text-base leading-7 text-slate-600">Pesquise itens, confira informações do fornecedor e organize os resultados para sua planilha.</p>
       </section>
       <div id="status-sistema" className="scroll-mt-24"><HealthStatusBanner /></div>
+      <OnboardingCard />
+      <SavedSearches currentFilters={lastFilters} onOpen={filters => void handleSearch({ ...filters, pagina: 1 })} />
         <details className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <summary className="cursor-pointer text-sm font-medium text-slate-800">Dados do seu órgão (opcional)</summary>
           <label className="text-sm font-medium text-slate-800" htmlFor="uasg-orgao">UASG do seu órgão (opcional)</label>
@@ -693,6 +718,12 @@ export default function BuscarPage() {
           </div>
         )}</div>
         {unknownSpheres > 0 && !isLoading && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Não foi possível confirmar a esfera de {unknownSpheres} item(ns) desta página; eles foram omitidos. A pesquisa pode estar incompleta.</p>}
+{baseCsvInfo && !isLoading && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{baseCsvInfo.apiIndisponivel
+          ? 'Contingência: a API de dados abertos do Compras.gov.br não respondeu, então esta pesquisa foi respondida pela base local CSV oficial. '
+          : 'Pesquisa respondida pela base local CSV oficial. '}
+        Última atualização da base de contingência: <strong>{baseCsvInfo.atualizadaEm ? new Date(baseCsvInfo.atualizadaEm).toLocaleDateString('pt-BR') : 'data não registrada'}</strong> (repositório oficial, atualização semanal aos sábados; atas dos dois últimos anos).
+        Aceite de adesão vem da base; saldo e adesões autorizadas continuam sendo conferidos na API item a item quando ela responder.</p>}
+        {buscaAmpla && !isLoading && <p role="status" className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Busca ampla por especificação: {buscaAmpla.paginasVarridas} de {buscaAmpla.totalPaginasFonte} página(s) da fonte varridas{buscaAmpla.parcial ? ' — resultado parcial; refine os termos, o período ou informe PDM/CATMAT para varrer menos' : ''}.</p>}
 
         {/* Resultados */}
         <div id="resultados" className="scroll-mt-24">{items.length > 0 && (
@@ -706,12 +737,19 @@ export default function BuscarPage() {
               {Object.values(brandStatus).filter(status => status === 'none' || status === 'ambiguous' || status === 'error').length > 0 && `${Object.values(brandStatus).filter(status => status === 'none' || status === 'ambiguous' || status === 'error').length} item(ns) sem marca confirmada; abra os detalhes para consultar novamente.`}
             </p>
             {viewMode === 'agrupado' && <p className="mb-3 text-xs text-gray-600">Na visão por ata, os itens ficam agrupados. Use Lista para ver a ordenação completa da página.</p>}
-            <p role="status" className="mb-3 text-sm text-gray-600">
-              {Object.values(balanceStatus).filter(status => status === 'loading').length > 0
-                ? `Consultando adesões automaticamente: ${Object.values(balanceStatus).filter(status => status !== 'loading').length} de ${items.length} itens.`
-                : 'Consulta automática de adesões concluída.'}
-              {' '}{Object.values(balanceStatus).filter(status => status === 'error').length > 0 && `${Object.values(balanceStatus).filter(status => status === 'error').length} item(ns) sem saldo confirmado; abra os detalhes para tentar novamente.`}
-            </p>
+            <div className="mb-3" aria-live="polite">
+              <p role="status" className="text-sm text-gray-600">
+                {pendingBalanceKeys.size > 0
+                  ? `Consultando aceite e saldo: ${balanceDone} de ${balanceTotal} itens. Itens em consulta aparecem como “consultando…” e ainda não estão confirmados.`
+                  : 'Consulta de aceite e saldo concluída.'}
+                {' '}{Object.values(balanceStatus).filter(status => status === 'error').length > 0 && `${Object.values(balanceStatus).filter(status => status === 'error').length} item(ns) sem saldo confirmado; abra os detalhes para tentar novamente.`}
+              </p>
+              {balanceTotal > 0 && (
+                <div className="mt-1 h-2 w-full max-w-md overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={balanceTotal} aria-valuenow={balanceDone} aria-label="Progresso da consulta de aceite e saldo">
+                  <div className="h-full bg-blue-800 transition-all" style={{ width: `${Math.round((balanceDone / balanceTotal) * 100)}%` }} />
+                </div>
+              )}
+            </div>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm">
               {viewMode === 'agrupado' && <label className="flex items-center gap-2">
                 <input type="checkbox" checked={filteredItems.length > 0 && visibleSelectedCount === filteredItems.length}
@@ -812,8 +850,28 @@ export default function BuscarPage() {
             <svg className="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <h3 className="text-lg font-medium text-gray-900 mb-1">Nenhum item nesta página atende aos filtros</h3>
-            <p className="text-gray-500">{pageInfo.pagina < pageInfo.totalPaginas ? 'O Portal tem outras páginas que ainda não foram verificadas. Clique em Próxima ou aumente os itens por página e pesquise novamente.' : 'Ajuste os filtros e pesquise novamente; atas mais antigas podem exigir ampliar o início da vigência em Mais filtros.'}</p>
+            <h3 className="text-lg font-medium text-gray-900 mb-1">Nenhum item encontrado com esses critérios</h3>
+            <p className="mx-auto max-w-xl text-gray-600">Isso não quer dizer que não exista ata para o que você precisa. Tente um destes próximos passos:</p>
+            <ul className="mx-auto mt-3 max-w-xl list-disc space-y-1 text-left text-sm text-gray-600">
+              <li>Afrouxe os termos: remova especificações e deixe só o essencial (todos os termos precisam aparecer na descrição).</li>
+              {/computador/i.test(lastFilters.palavraChave || '') && !/microcomputador/i.test(lastFilters.palavraChave || '') && (
+                <li>As descrições oficiais costumam dizer <strong>microcomputador</strong>, não “computador”.{' '}
+                  <button type="button" className="font-medium text-blue-800 underline" onClick={() => void handleSearch({ ...lastFilters, palavraChave: (lastFilters.palavraChave || '').replace(/computador/i, 'microcomputador'), pagina: 1 })}>
+                    Pesquisar trocando para “microcomputador”
+                  </button>
+                </li>
+              )}
+              <li>Amplie a vigência em “Mais filtros” (atas mais antigas podem estar fora do período padrão).</li>
+              <li>Desative “Somente órgãos que permitem adesão” para ver também os itens ainda não confirmados.</li>
+              <li>{lastFilters.fonte === 'base-csv' ? 'Troque a fonte para a API em “Mais filtros”.' : 'Se o Portal estiver lento ou fora do ar, pesquise na base local CSV oficial em “Mais filtros”.'}</li>
+              {pageInfo.pagina < pageInfo.totalPaginas && <li>O Portal tem outras páginas ainda não verificadas: clique em “Próxima” ou aumente os itens por página.</li>}
+            </ul>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button type="button" className="rounded-lg border border-blue-800 px-4 py-2 text-sm font-medium text-blue-800 hover:bg-blue-50" onClick={() => updateResultFilters({ ...resultFilters, onlyAcceptsAdhesion: false, onlyAvailable: false })}>
+                Mostrar também os não confirmados
+              </button>
+              <a href="#pesquisa" className="rounded-lg bg-blue-800 px-4 py-2 text-sm font-medium text-white hover:bg-blue-900">Ajustar a pesquisa</a>
+            </div>
           </div>
         )}
 
@@ -829,7 +887,7 @@ export default function BuscarPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="duplicados-titulo" onKeyDown={event => {
           if (event.key === 'Escape' && !resolvingDuplicates) setDuplicates(null);
         }}>
-          <div className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-6 shadow-xl">
+          <div ref={duplicatesDialogRef} className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-6 shadow-xl">
             <h2 id="duplicados-titulo" className="text-lg font-semibold">Possíveis itens repetidos</h2>
             <p className="mt-2 text-sm text-gray-700">Encontramos o mesmo número de ata e item. Confira: atas de órgãos diferentes podem ter números iguais.</p>
             <ul className="my-4 max-h-48 overflow-auto rounded bg-gray-50 p-3 text-sm">
@@ -843,6 +901,16 @@ export default function BuscarPage() {
             </div>
           </div>
         </div>
+      )}
+      <SelectionBar items={selectedARPItems} referenceDate={referenceDate} onClear={handleClearSelection} />
+      {confirmClearOpen && (
+        <ConfirmDialog
+          titulo="Limpar a seleção?"
+          mensagem={`Os ${selectedARPItems.length} item(ns) selecionados serão removidos da cesta. A pesquisa e os resultados continuam na tela.`}
+          rotuloConfirmar="Limpar seleção"
+          onConfirm={() => { setSelectedRecords({}); setConfirmClearOpen(false); showToast('info', 'Seleção limpa. Os resultados da pesquisa continuam na tela.'); }}
+          onCancel={() => setConfirmClearOpen(false)}
+        />
       )}
       {showPicker && (
         <SpreadsheetPicker

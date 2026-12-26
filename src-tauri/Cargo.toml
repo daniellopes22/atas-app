@@ -1,0 +1,22 @@
+[package]
+name = "atas-app"
+version = "0.2.0"
+description = "Pesquisa de Atas de Registro de Preços para adesão (carona), local e portátil"
+authors = ["Daniel Lopes"]
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "atas_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+tauri-plugin-dialog = "2"
+base64 = "0.22"

@@ -11,6 +11,10 @@ import { fetchFornecedorContato } from '../src/lib/supplierData';
 import { POST as catalogo } from '../src/app/api/atas/catalogo/route';
 import { POST as empenhos } from '../src/app/api/atas/empenhos/route';
 
+vi.mock('../src/lib/csvBase', () => ({
+  buscarNaBaseCsv: vi.fn(async () => { throw new Error('Base local CSV indisponível no teste.'); }),
+}));
+
 const filters = {
   codigoPdm: '6661',
   esfera: ['F', 'E', 'M'] as Array<'F' | 'E' | 'M'>,
@@ -164,7 +168,7 @@ describe('pesquisa no Portal de Compras', () => {
     const result = await fetchARPItems({ ...filters, esfera: ['F'] }, { local: true });
     expect(result.items.map(item => item.descricaoItem)).toEqual(['federal']);
     expect(result.esferaNaoConfirmada).toBe(1);
-    expect(get.mock.calls[0][1]?.timeout).toBe(0);
+    expect(vi.mocked(axios.get).mock.calls[0][1]?.timeout).toBe(55000);
   });
 
   it('aplica validade final à página e calcula paginação com o tamanho solicitado', async () => {
