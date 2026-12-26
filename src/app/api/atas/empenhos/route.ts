@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { HttpGuardError, enforceRateLimit, readJsonBody } from '@/lib/httpGuard';
 import { z } from 'zod';
 import { getServerAccessToken } from '@/lib/serverAuth';
 import { isLocalDesktopRequest } from '@/lib/localMode';
@@ -24,10 +25,11 @@ const pageSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    enforceRateLimit(request, 'empenhos', 120);
     if (!isLocalDesktopRequest(request) && !(await getServerAccessToken(request))) {
       return NextResponse.json({ error: 'Faça login para consultar empenhos.' }, { status: 401 });
     }
-    const parsed = requestSchema.safeParse(await request.json());
+    const parsed = requestSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) return NextResponse.json({ error: 'Dados insuficientes para consultar empenhos.' }, { status: 400 });
     const { numeroAta, unidadeGerenciadora, numeroItem } = parsed.data;
     const params = new URLSearchParams({ numeroAta, unidadeGerenciadora, tamanhoPagina: '500' });
@@ -51,6 +53,7 @@ export async function POST(request: NextRequest) {
     }
     throw new Error('Há empenhos demais para consultar de uma vez.');
   } catch (error) {
+    if (error instanceof HttpGuardError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Erro ao consultar empenhos:', error);
     return NextResponse.json({ error: 'Não foi possível consultar os empenhos completos. Tente novamente ou consulte o Portal.' }, { status: 502 });
   }
