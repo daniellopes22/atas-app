@@ -1,18 +1,50 @@
 @import "tailwindcss";
 
+/*
+ * Padrão Digital de Governo (gov.br DS) — https://www.gov.br/ds
+ * Tokens oficiais aplicados sobre o Tailwind: azul primário #1351B4,
+ * azul escuro #0C326F, foco dourado, tipografia Rawline/Raleway e
+ * botões em pílula. Sem dependência externa para o modo portátil offline.
+ */
+@theme {
+  --color-blue-50: #edf3fc;
+  --color-blue-100: #dbe8fa;
+  --color-blue-200: #b8d2f5;
+  --color-blue-600: #1351b4;
+  --color-blue-700: #0f4396;
+  --color-blue-800: #0c326f;
+  --color-blue-900: #071d41;
+  --font-sans: "Rawline", "Raleway", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
-  --color-primary: #1e40af;
-  --color-sheet: #047857;
-  --color-border: #e2e8f0;
+  --background: #f8f8f8;
+  --foreground: #1b1b1b;
+  --color-primary: #1351b4;
+  --color-primary-dark: #0c326f;
+  --color-sheet: #168821;
+  --color-border: #cccccc;
+  --focus: #c2850c;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 15px;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* Botões do DS são em pílula; campos com borda cinza e raio curto. */
+button {
+  border-radius: 100em;
+}
+input, select, textarea {
+  border-radius: 4px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgb(19 81 180 / 0.25);
 }
 
 /* Animação para toast */
@@ -29,4 +61,16 @@ body {
 
 .animate-slide-in {
   animation: slide-in 0.3s ease-out forwards;
+}
+
+:focus-visible {
+  outline: 3px dashed var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
