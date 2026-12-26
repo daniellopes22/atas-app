@@ -14,17 +14,14 @@ export default function HomePage() {
   const searchParams = useSearchParams();
 
   useEffect(() => {
+    const query = searchParams.toString();
+    const buscar = query ? `/buscar?${query}` : '/buscar';
     if (status === 'authenticated') {
-      const sheetId = searchParams.get('sheetId');
-      if (sheetId) {
-        router.push('/buscar');
-      } else {
-        router.push('/buscar');
-      }
+      router.push(buscar);
     } else if (status === 'unauthenticated') {
       fetch('/api/local-mode')
         .then(response => response.json())
-        .then(data => router.push(data.enabled ? '/buscar' : '/login'))
+        .then(data => router.push(data.enabled ? buscar : '/login'))
         .catch(() => router.push('/login'));
     }
   }, [status, router, searchParams]);
