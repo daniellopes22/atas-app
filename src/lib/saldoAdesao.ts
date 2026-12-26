@@ -1,3 +1,7 @@
+/**
+ * @module lib/saldoAdesao
+ * Cálculo do saldo para adesão (50% por órgão, 200% no total) e classificação das adesões.
+ */
 import type { SaldoAdesao } from '@/types';
 
 type AdesaoRaw = Record<string, unknown>;
@@ -17,7 +21,9 @@ function quantidade(record: AdesaoRaw, keys: string[]): { valor: number; informa
   for (const key of keys) {
     const value = record[key];
     if ((typeof value === 'number' || typeof value === 'string') && !(typeof value === 'string' && !value.trim())) {
-      const parsed = Number(value);
+      const parsed = typeof value === 'string' && value.includes(',')
+        ? Number(value.trim().replace(/\./g, '').replace(',', '.'))
+        : Number(value);
       if (Number.isFinite(parsed) && parsed >= 0) return { valor: parsed, informado: true };
     }
   }
@@ -37,10 +43,15 @@ export function calcularSaldoAdesaoItem(
   quantidadeRegistrada: number,
   adesoesRaw: unknown[],
   uasgProprioOrgao?: string,
+  maximoAdesao?: number,
 ): SaldoAdesao {
   if (!Number.isFinite(quantidadeRegistrada) || quantidadeRegistrada < 0) throw new RangeError('Quantidade registrada inválida.');
   const registrada = quantidadeRegistrada;
-  const tetoGlobal = registrada * 2;
+  // maximoAdesao da fonte é a quantidade máxima total de adesões do item;
+  // quando informado, ele limita o teto global de 200%.
+  const tetoGlobal = maximoAdesao && Number.isFinite(maximoAdesao) && maximoAdesao > 0
+    ? Math.min(registrada * 2, maximoAdesao)
+    : registrada * 2;
   const tetoIndividualOrgao = Math.floor(registrada * 0.5);
   let totalQuantidadeAceita = 0;
   let aceitaProprioOrgao = 0;
@@ -55,10 +66,19 @@ export function calcularSaldoAdesaoItem(
     const solicitada = quantidade(record, ['quantidadeSolicitada', 'quantidadePedida', 'quantidade']);
     const aceita = quantidade(record, ['quantidadeAceita', 'quantidadeAutorizada', 'quantidadeAprovada', 'quantidadeConfirmada', 'quantidadeAprovadaAdesao']);
     const situacaoOriginal = texto(record, ['situacaoAdesao', 'situacao', 'status']);
-    const situacaoNormalizada = situacaoOriginal.toLocaleLowerCase('pt-BR');
+    const situacaoNormalizada = situacaoOriginal
+      .toLocaleLowerCase('pt-BR')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
     const unidade = texto(record, ['codigoUnidadeNaoParticipante', 'uasgNaoParticipante', 'codigoUasgNaoParticipante', 'unidadeNaoParticipanteUasg']);
-    const recusada = ['recusad', 'negad', 'cancelad', 'indeferid'].some(term => situacaoNormalizada.includes(term));
-    const aprovada = !recusada && (
+    const recusada = [
+      'recusad', 'negad', 'cancelad', 'indeferid',
+      'nao autoriz', 'nao aceit', 'nao aprovad', 'nao confirmad',
+    ].some(term => situacaoNormalizada.includes(term));
+    const pendenteExplicita = [
+      'aguardando', 'em analise', 'pendente', 'em tramitacao', 'em avaliacao',
+    ].some(term => situacaoNormalizada.includes(term));
+    const aprovada = !recusada && !pendenteExplicita && (
       ['autoriz', 'aceit', 'aprovad', 'confirmad'].some(term => situacaoNormalizada.includes(term)) ||
       aceita.valor > 0
     );
