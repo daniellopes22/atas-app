@@ -4,6 +4,12 @@ Todas as mudanças notáveis deste projeto serão registradas aqui, seguindo [Ke
 
 ## [Não lançado]
 
+### Fase 2 — Índice SQLite local (26/12/2026)
+- Base oficial semanal importada para SQLite FTS5 (`node:sqlite` embutido, sem dependência nativa de terceiros), arquivo único no cache do app, só itens vigentes; reimportação quando a base oficial muda, com data da base visível.
+- Busca textual com ranking e sinônimos do domínio declarados na resposta (computador → microcomputador, laptop → notebook, carro → automóvel/veículo etc.), mantendo filtros estruturados e teto de coleta declarado.
+- Varredura CSV mantida como reserva quando o índice falha, com a fonte usada declarada (`fonteDetalhe`); aviso de contingência inalterado.
+- Medido ao vivo em 26/12/2026: importação única ~60 s (519.811 itens vigentes); "microcomputador ssd" 325 itens em 0,28 s contra 6,3 s da varredura; "computador ssd" 332 itens com sinônimo aplicado.
+
 > Alterações implementadas e testadas localmente após a `v0.1.1`; o código correspondente e o pacote portátil atualizado ainda não foram publicados no GitHub.
 
 ### Auditoria e especificação (25/12/2026, local, não publicado)

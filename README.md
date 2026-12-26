@@ -41,7 +41,7 @@ A tela de busca abre só com descrição/especificação e o botão de pesquisar
 
 ## Aplicativo de mesa (Tauri) — fundação
 
-Aprovada em 25/12/2026, a migração para aplicativo local portátil (Tauri 2) tem a fundação criada: esqueleto `src-tauri`, ponte de detecção de ambiente, workflow de build Windows/Linux e plano em [docs/MIGRACAO-TAURI.md](./docs/MIGRACAO-TAURI.md). As fases seguintes — índice SQLite da base CSV, comandos locais, planilha no caminho do usuário, login Google/Microsoft opcional via OAuth PKCE e distribuição assinada com atualização pelo GitHub Releases — ainda não foram implementadas; o desenho atual continua sendo o aplicativo web local/portátil descrito abaixo.
+Aprovada em 25/12/2026, a migração para aplicativo local portátil (Tauri 2) tem a fundação criada: esqueleto `src-tauri`, ponte de detecção de ambiente, workflow de build Windows/Linux e plano em [docs/MIGRACAO-TAURI.md](./docs/MIGRACAO-TAURI.md). A fase 2 (índice SQLite local da base oficial, com sinônimos e reserva CSV declarada) foi implementada no desenho atual em 26/12/2026. As fases seguintes — comandos locais, planilha no caminho do usuário, login Google/Microsoft opcional via OAuth PKCE e distribuição assinada com atualização pelo GitHub Releases — ainda não foram implementadas; o desenho atual continua sendo o aplicativo web local/portátil descrito abaixo.
 
 Aplicação web local para apoiar a pesquisa de Atas de Registro de Preços no Compras.gov.br, revisar saldo legal de adesão e organizar resultados em planilhas. A ferramenta é destinada a equipes administrativas e não substitui análise do processo, documentos oficiais ou orientação jurídica.
 

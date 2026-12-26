@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { HttpGuardError, enforceRateLimit, readJsonBody } from '@/lib/httpGuard';
 import { ARPSearchError, fetchARPItemsWithCache } from '@/lib/api';
-import { buscarNaBaseCsv } from '@/lib/csvBase';
+import { buscarNaBaseLocal } from '@/lib/sqliteIndex';
 import { getDefaultDateRange } from '@/lib/referenceDate';
 import { getReferenceDate } from '@/lib/serverReferenceDate';
 import { SearchFilters } from '@/types';
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'A validade mínima não pode ser posterior à máxima.' }, { status: 400 });
     }
     if (fonte === 'base-csv') {
-      const result = await buscarNaBaseCsv(filters, referenceDate);
+      const result = await buscarNaBaseLocal(filters, referenceDate);
       return NextResponse.json({ ...result, referenceDate }, { headers: { 'Cache-Control': 'no-store' } });
     }
     try {
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       // API fora do ar ou lenta: responde pela base local CSV oficial,
       // declarando a fonte e a data da base em vez de falhar a pesquisa.
       try {
-        const result = await buscarNaBaseCsv(filters, referenceDate);
+        const result = await buscarNaBaseLocal(filters, referenceDate);
         return NextResponse.json({ ...result, referenceDate, apiIndisponivel: true }, {
           headers: { 'Cache-Control': 'no-store' },
         });

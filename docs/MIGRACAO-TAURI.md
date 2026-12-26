@@ -42,8 +42,13 @@ Fontes oficiais: API de dados abertos · repositório CSV · PNCP · Sheets/Grap
 
 1. **Fundação** (esta entrega): esqueleto `src-tauri`, ponte de detecção de
    ambiente na interface, workflow de build Windows/Linux e este plano.
-2. **Índice SQLite**: importação da base CSV para FTS5 com sinônimos,
-   substituindo a varredura do CSV a cada pesquisa.
+2. **Índice SQLite** (implementada em 26/12/2026 no desenho atual, ainda
+   sem compilação Tauri): importação da base oficial semanal para SQLite
+   FTS5 via `node:sqlite` embutido, sinônimos do domínio, ranking, filtros
+   estruturados e varredura CSV como reserva declarada. Medido ao vivo:
+   importação única de ~60 s (519.811 itens vigentes), busca
+   "microcomputador ssd" em 0,28 s contra 6,3 s da varredura, mesmos 325
+   itens; "computador ssd" encontra 332 com o sinônimo declarado.
 3. **Comandos locais**: busca, saldo/adesões, preço praticado, unidades e
    objeto migrados das rotas do servidor para comandos Tauri.
 4. **Planilha local**: diálogos nativos de abrir/salvar, detecção de arquivo

@@ -114,7 +114,7 @@ async function baixarArquivo(ano: number, destino: string): Promise<boolean> {
   }
 }
 
-async function garantirArquivo(ano: number): Promise<{ arquivo: string; mtime: number; geradaEm: string | null } | null> {
+export async function garantirArquivoBaseCsv(ano: number): Promise<{ arquivo: string; mtime: number; geradaEm: string | null } | null> {
   const dir = join(appCacheRoot(), 'csv-base');
   await mkdir(dir, { recursive: true });
   const arquivo = join(dir, `atas_itens_${ano}.csv.zip`);
@@ -136,7 +136,7 @@ async function garantirArquivo(ano: number): Promise<{ arquivo: string; mtime: n
  * Itera as linhas do único CSV dentro do .zip oficial, descompactando em
  * fluxo (deflate) sem materializar o arquivo inteiro.
  */
-async function* linhasDoZip(zipBuffer: Buffer): AsyncGenerator<string> {
+export async function* linhasDoZipBaseCsv(zipBuffer: Buffer): AsyncGenerator<string> {
   // Cabeçalho local do ZIP: assinatura PK\x03\x04, método no offset 8,
   // tamanhos de nome/extra nos offsets 26/28.
   if (zipBuffer.readUInt32LE(0) !== 0x04034b50) throw new Error('Arquivo da base CSV em formato inesperado.');
@@ -168,7 +168,7 @@ async function* linhasDoZip(zipBuffer: Buffer): AsyncGenerator<string> {
 export async function buscarNaBaseCsv(params: SearchFilters, hoje: string) {
   const anoAtual = Number(hoje.slice(0, 4));
   const anos = [anoAtual, anoAtual - 1];
-  const arquivos = (await Promise.all(anos.map(ano => garantirArquivo(ano))))
+  const arquivos = (await Promise.all(anos.map(ano => garantirArquivoBaseCsv(ano))))
     .filter((arquivo): arquivo is { arquivo: string; mtime: number; geradaEm: string | null } => arquivo !== null);
   if (arquivos.length === 0) throw new Error('Base local CSV indisponível (download não concluído).');
 
@@ -181,7 +181,7 @@ export async function buscarNaBaseCsv(params: SearchFilters, hoje: string) {
   for (const { arquivo } of arquivos) {
     const zipBuffer = await readFile(arquivo);
     let colunas: string[] | null = null;
-    for await (const linha of linhasDoZip(zipBuffer)) {
+    for await (const linha of linhasDoZipBaseCsv(zipBuffer)) {
       if (!linha) continue;
       if (!colunas) {
         colunas = parseCsvLine(linha.replace(/^\uFEFF/, '').trim());
