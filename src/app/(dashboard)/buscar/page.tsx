@@ -23,7 +23,7 @@ import { getDefaultDateRange, getDefaultValidityRange } from '@/lib/referenceDat
 export const dynamic = 'force-dynamic';
 
 const searchFilterKeys = [
-  'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'uf', 'esfera',
+  'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'tipoItem', 'niFornecedor', 'codigoModalidadeCompra', 'numeroCompra', 'uf', 'esfera',
   'dataVigenciaInicialMin', 'dataVigenciaInicialMax', 'dataVigenciaFinalMin', 'dataVigenciaFinalMax',
   'apenasVigentesHoje', 'pagina', 'tamanhoPagina',
 ];
@@ -49,6 +49,10 @@ function readSearchFilters(params: URLSearchParams, referenceDate: string): Sear
     codigoCatmat: params.get('codigoCatmat') || '',
     codigoUnidadeGerenciadoraFiltro: params.get('codigoUnidadeGerenciadoraFiltro') || '',
     palavraChave: params.get('palavraChave') || '',
+    tipoItem: params.get('tipoItem') || '',
+    niFornecedor: params.get('niFornecedor') || '',
+    codigoModalidadeCompra: params.get('codigoModalidadeCompra') || '',
+    numeroCompra: params.get('numeroCompra') || '',
     uf: params.get('uf') || '',
     esfera: spheres.length ? spheres : ['F'],
     dataVigenciaInicialMin: params.get('dataVigenciaInicialMin') || min,
@@ -64,7 +68,7 @@ function readSearchFilters(params: URLSearchParams, referenceDate: string): Sear
 function writeSearchFilters(params: URLSearchParams, filters: SearchFilters): void {
   searchFilterKeys.forEach(key => params.delete(key));
   const textFields: Array<keyof SearchFilters> = [
-    'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'uf',
+    'codigoPdm', 'codigoCatmat', 'codigoUnidadeGerenciadoraFiltro', 'palavraChave', 'tipoItem', 'niFornecedor', 'codigoModalidadeCompra', 'numeroCompra', 'uf',
     'dataVigenciaInicialMin', 'dataVigenciaInicialMax', 'dataVigenciaFinalMin', 'dataVigenciaFinalMax',
   ];
   textFields.forEach(key => {
@@ -83,11 +87,14 @@ function readResultFilters(params: URLSearchParams): ResultFilters {
     'price', 'price-desc', 'quantity', 'quantity-asc', 'balance', 'balance-asc', 'validity', 'validity-asc',
   ];
   const minDays = Number(params.get('resultMinDays'));
+  const maxDays = Number(params.get('resultMaxDays'));
   return {
     text: params.get('resultText') || '',
+    onlyAcceptsAdhesion: params.get('resultOnlyAcceptsAdhesion') !== 'false',
     onlyAvailable: params.get('resultOnlyAvailable') === 'true',
     over60Days: params.get('resultOver60Days') === 'true',
     minDays: [0, 30, 60, 90].includes(minDays) ? minDays as ResultFilters['minDays'] : undefined,
+    maxDays: [0, 30, 60, 90].includes(maxDays) ? maxDays as ResultFilters['maxDays'] : undefined,
     sort: validSorts.includes(sort as ResultFilters['sort']) ? sort as ResultFilters['sort'] : initialResultFilters.sort,
   };
 }
@@ -105,8 +112,11 @@ export default function BuscarPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [slowSearch, setSlowSearch] = useState(false);
   const [unknownSpheres, setUnknownSpheres] = useState(0);
+  const [buscaAmpla, setBuscaAmpla] = useState<{ paginasVarridas: number; totalPaginasFonte: number; parcial: boolean } | null>(null);
+  const [baseCsvInfo, setBaseCsvInfo] = useState<{ atualizadaEm: string | null; itensVigentes: number; apiIndisponivel?: boolean } | null>(null);
   const searchController = useRef<AbortController | null>(null);
   const balanceController = useRef<AbortController | null>(null);
+  const closeItemDetailsRef = useRef<() => void>(() => {});
   const brandController = useRef<AbortController | null>(null);
   const [balanceStatus, setBalanceStatus] = useState<Record<string, 'loading' | 'done' | 'error'>>({});
   const [brandStatus, setBrandStatus] = useState<Record<string, 'loading' | 'done' | 'none' | 'ambiguous' | 'error'>>({});
@@ -162,7 +172,7 @@ export default function BuscarPage() {
       if (saved) {
         const selection = readSelection(saved);
         for (const [key, item] of Object.entries(selection)) {
-          if (item.saldoAdesao && (item.saldoAdesao.uasgProprioOrgao || '') !== savedUasg) selection[key] = { ...item, saldoAdesao: undefined };
+          if (item.saldoAdesao) selection[key] = { ...item, saldoAdesao: undefined };
           if (item.uasgReferenciaLimiteManual !== savedUasg) selection[key] = { ...selection[key], limiteManualAdesao: undefined, justificativaLimiteManual: undefined, uasgReferenciaLimiteManual: undefined };
         }
         setSelectedRecords(selection);
@@ -198,7 +208,7 @@ export default function BuscarPage() {
         document.getElementById('palavraChave')?.focus();
       }
       if (event.key === 'Escape') {
-        setDetailItem(null);
+        closeItemDetailsRef.current();
         if (showPicker) setShowPicker(false);
         if (duplicates && !resolvingDuplicates) setDuplicates(null);
       }
@@ -247,7 +257,7 @@ export default function BuscarPage() {
         try {
           const response = await fetch('/api/atas/adesoes', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-            body: JSON.stringify({ numeroAta: item.numeroAtaRegistroPreco, unidadeGerenciadora: item.codigoUnidadeGerenciadora, numeroItem: item.numeroItem, quantidadeAta: item.quantidadeAta, uasgProprioOrgao: uasgOrgao || undefined }),
+            body: JSON.stringify({ numeroAta: item.numeroAtaRegistroPreco, unidadeGerenciadora: item.codigoUnidadeGerenciadora, numeroItem: item.numeroItem, quantidadeAta: item.quantidadeAta, uasgProprioOrgao: uasgOrgao || undefined, maximoAdesao: item.maximoAdesao || undefined }),
           });
           if (!response.ok) throw new Error('Consulta de adesões não concluída.');
           const data = await response.json();
@@ -370,6 +380,8 @@ export default function BuscarPage() {
       loadBalances(data.items || []);
       loadBrands(data.items || []);
       setUnknownSpheres(data.esferaNaoConfirmada || 0);
+      setBuscaAmpla(data.buscaAmpla || null);
+      setBaseCsvInfo(data.fonte === 'base-csv' && data.baseCsv ? { ...data.baseCsv, apiIndisponivel: data.apiIndisponivel } : null);
       setPageInfo({ pagina: data.pagina, totalPaginas: data.paginasNavegaveis });
       setLastFilters(filters);
     } catch (err: unknown) {
@@ -424,10 +436,13 @@ export default function BuscarPage() {
     setResultFilters(filters);
     const params = new URLSearchParams(queryString);
     params.set('resultText', filters.text);
+    params.set('resultOnlyAcceptsAdhesion', String(filters.onlyAcceptsAdhesion));
     params.set('resultOnlyAvailable', String(filters.onlyAvailable));
     params.set('resultOver60Days', String(filters.over60Days));
     if (filters.minDays !== undefined) params.set('resultMinDays', String(filters.minDays));
     else params.delete('resultMinDays');
+    if (filters.maxDays) params.set('resultMaxDays', String(filters.maxDays));
+    else params.delete('resultMaxDays');
     params.set('resultSort', filters.sort);
     router.replace(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
@@ -445,7 +460,7 @@ export default function BuscarPage() {
     const params = new URLSearchParams(queryString);
     params.set('detail', key);
     params.delete('detailTab');
-    window.history.pushState(null, '', `/buscar?${params.toString()}${window.location.hash}`);
+    router.push(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
 
   const closeItemDetails = () => {
@@ -453,8 +468,10 @@ export default function BuscarPage() {
     const params = new URLSearchParams(queryString);
     params.delete('detail');
     params.delete('detailTab');
-    window.history.pushState(null, '', `/buscar?${params.toString()}${window.location.hash}`);
+    router.replace(`/buscar?${params.toString()}${window.location.hash}`, { scroll: false });
   };
+
+  closeItemDetailsRef.current = closeItemDetails;
 
   const handleSelectionChange = useCallback((selected: Record<string, boolean>) => {
     setSelectedRecords(previous => {
@@ -693,6 +710,12 @@ export default function BuscarPage() {
           </div>
         )}</div>
         {unknownSpheres > 0 && !isLoading && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Não foi possível confirmar a esfera de {unknownSpheres} item(ns) desta página; eles foram omitidos. A pesquisa pode estar incompleta.</p>}
+{baseCsvInfo && !isLoading && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{baseCsvInfo.apiIndisponivel
+          ? 'Contingência: a API de dados abertos do Compras.gov.br não respondeu, então esta pesquisa foi respondida pela base local CSV oficial. '
+          : 'Pesquisa respondida pela base local CSV oficial. '}
+        Última atualização da base de contingência: <strong>{baseCsvInfo.atualizadaEm ? new Date(baseCsvInfo.atualizadaEm).toLocaleDateString('pt-BR') : 'data não registrada'}</strong> (repositório oficial, atualização semanal aos sábados; atas dos dois últimos anos).
+        Aceite de adesão vem da base; saldo e adesões autorizadas continuam sendo conferidos na API item a item quando ela responder.</p>}
+        {buscaAmpla && !isLoading && <p role="status" className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Busca ampla por especificação: {buscaAmpla.paginasVarridas} de {buscaAmpla.totalPaginasFonte} página(s) da fonte varridas{buscaAmpla.parcial ? ' — resultado parcial; refine os termos, o período ou informe PDM/CATMAT para varrer menos' : ''}.</p>}
 
         {/* Resultados */}
         <div id="resultados" className="scroll-mt-24">{items.length > 0 && (
