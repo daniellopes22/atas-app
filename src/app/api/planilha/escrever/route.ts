@@ -9,6 +9,7 @@
  */
 import { NextResponse } from 'next/server';
 import { NextRequest } from 'next/server';
+import { HttpGuardError, enforceRateLimit, enforceSameOrigin, readJsonBody } from '@/lib/httpGuard';
 import { getServerAccessToken } from '@/lib/serverAuth';
 import { spreadsheetQuerySchema, spreadsheetWriteSchema } from '@/lib/validation';
 import { appendRowsToSheet, getExistingRows as getGoogleRows, getSpreadsheetSheets } from '@/lib/googleSheets';
@@ -27,6 +28,8 @@ export const maxDuration = 60;
  */
 export async function POST(req: NextRequest) {
   try {
+    enforceRateLimit(req, 'escrever', 30);
+    enforceSameOrigin(req);
     const accessToken = await getServerAccessToken(req);
     if (!accessToken) {
       return NextResponse.json(
@@ -35,7 +38,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const parsed = spreadsheetWriteSchema.safeParse(await req.json());
+    const parsed = spreadsheetWriteSchema.safeParse(await readJsonBody(req, 5 * 1024 * 1024));
     if (!parsed.success) return NextResponse.json({ error: 'Dados da planilha inválidos.' }, { status: 400 });
     const { items, sheetType, spreadsheetId, sheetName, provider, driveId, duplicateAction } = parsed.data as unknown as { items: ARPItem[]; sheetType: SheetType; spreadsheetId: string; sheetName: string; provider: 'google' | 'microsoft'; driveId?: string; duplicateAction: 'check' | 'skip' | 'include' };
     if (!(await getServerAccessToken(req, provider))) return NextResponse.json({ error: 'Sua conexão expirou ou pertence a outra conta. Entre novamente.' }, { status: 401 });
@@ -83,6 +86,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error: unknown) {
+    if (error instanceof HttpGuardError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Erro ao escrever na planilha:', error);
     return NextResponse.json(
       { error: 'Não foi possível gravar na planilha agora.' },
