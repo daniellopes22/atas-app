@@ -1,7 +1,12 @@
+/**
+ * @module lib/complianceApi
+ * Triagem de regularidade do fornecedor (TCU/CEIS/CNEP) com cache e honestidade de fonte.
+ */
 import { sanitizeCnpj } from './certidoes-links';
 import { createRequestLimiter } from './requestLimiter';
 import { z } from 'zod';
-import { readPersistentCache, writePersistentCache } from './persistentCache';
+import { readPersistentCacheEntry, writePersistentCache } from './persistentCache';
+import { consultarSancoesBase } from './sancoesBase';
 
 export type SituacaoConsulta = 'encontrado' | 'sem_registros' | 'indisponivel' | 'nao_configurado';
 
@@ -61,9 +66,10 @@ async function consultarFonte(key: string, revalidar: boolean, consulta: () => P
   if (!revalidar && saved && saved.expires > Date.now()) return saved.value;
   if (saved) cache.delete(key);
   if (!revalidar) {
-    const diskValue = consultaSchema.safeParse(await readPersistentCache<unknown>('regularidade', key));
-    if (diskValue.success && diskValue.data.situacao !== 'indisponivel') {
-      cache.set(key, { value: diskValue.data, expires: Date.now() + TTL });
+    const diskEntry = await readPersistentCacheEntry<unknown>('regularidade', key);
+    const diskValue = consultaSchema.safeParse(diskEntry?.value);
+    if (diskEntry && diskValue.success && diskValue.data.situacao !== 'indisponivel') {
+      cache.set(key, { value: diskValue.data, expires: diskEntry.expiresAt });
       return diskValue.data;
     }
   }
@@ -102,14 +108,14 @@ async function cadastro(cnpj: string): Promise<ConsultaRegularidade> {
   const params = new URLSearchParams({ cnpj, ativo: 'true', pagina: '1', tamanhoPagina: '10' });
   const data = registro(await json(`https://dadosabertos.compras.gov.br/modulo-fornecedor/1_consultarFornecedor?${params}`));
   if (!Array.isArray(data.resultado)) throw new Error('Lista de fornecedores ausente');
-  if (data.resultado.length === 0) return { situacao: 'sem_registros', detalhes: ['Nenhum cadastro ativo encontrado nesta consulta. Isso não comprova a situação no SICAF.'] };
+  if (data.resultado.length === 0) return { situacao: 'sem_registros', detalhes: ['Cadastro no SICAF: não localizado cadastro ativo para este CNPJ nesta consulta. Confira no portal do SICAF.'] };
   const found = data.resultado.map(registro).find(entry => String(entry.cnpj ?? '').replace(/\D/g, '') === cnpj);
   if (!found) throw new Error('CNPJ divergente');
   const habilitado = typeof found.habilitadoLicitar === 'boolean'
     ? found.habilitadoLicitar ? 'Habilitado para licitar: sim.' : 'Habilitado para licitar: não.'
     : 'Habilitação para licitar não informada.';
   const status = texto(found.statusHabilitacaoGeral);
-  return { situacao: 'encontrado', detalhes: ['Cadastro ativo encontrado.', habilitado, ...(status ? [`Situação de habilitação informada: ${status}.`] : [])] };
+  return { situacao: 'encontrado', detalhes: ['Cadastro no SICAF: sim, cadastro ativo localizado no Compras.gov.br.', habilitado, ...(status ? [`Situação de habilitação informada: ${status}.`] : [])] };
 }
 
 async function tcu(cnpj: string): Promise<ConsultaRegularidade> {
@@ -146,13 +152,13 @@ async function sancoes(cnpj: string, tipo: 'ceis' | 'cnep', key: string): Promis
 export async function consultarRegularidade(ni: string, revalidar = false): Promise<RegularidadeFornecedor> {
   const cnpj = sanitizeCnpj(ni);
   const key = process.env.PORTAL_TRANSPARENCIA_API_KEY?.trim();
-  const naoConfigurado: ConsultaRegularidade = { situacao: 'nao_configurado', detalhes: ['Consulta não configurada. Confira no Portal da Transparência.'] };
+  // Sem chave da API, CEIS/CNEP vêm da base mensal oficial (download).
   const [rfb, fornecedor, resultadoTcu, ceis, cnep] = await Promise.all([
     consultarFonte(`receita:${cnpj}`, revalidar, () => receita(cnpj)),
     consultarFonte(`cadastro:${cnpj}`, revalidar, () => cadastro(cnpj)),
     consultarFonte(`tcu:${cnpj}`, revalidar, () => tcu(cnpj)),
-    key ? consultarFonte(`ceis:${cnpj}`, revalidar, () => sancoes(cnpj, 'ceis', key)) : Promise.resolve(naoConfigurado),
-    key ? consultarFonte(`cnep:${cnpj}`, revalidar, () => sancoes(cnpj, 'cnep', key)) : Promise.resolve(naoConfigurado),
+    consultarFonte(`ceis:${cnpj}`, revalidar, () => key ? sancoes(cnpj, 'ceis', key) : consultarSancoesBase('ceis', cnpj)),
+    consultarFonte(`cnep:${cnpj}`, revalidar, () => key ? sancoes(cnpj, 'cnep', key) : consultarSancoesBase('cnep', cnpj)),
   ]);
   return { receita: rfb, cadastro: fornecedor, tcu: resultadoTcu, ceis, cnep };
 }
