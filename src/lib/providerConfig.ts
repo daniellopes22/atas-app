@@ -1,3 +1,7 @@
+/**
+ * @module lib/providerConfig
+ * Disponibilidade dos provedores de nuvem (Google/Microsoft) por configuração.
+ */
 function configured(value: string | undefined): boolean {
   const trimmed = value?.trim();
   return Boolean(trimmed && !/^(undefined|null|your|seu|sua|placeholder|example|exemplo|client[_ -]?id|client[_ -]?secret|<)/i.test(trimmed));
