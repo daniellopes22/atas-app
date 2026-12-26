@@ -157,8 +157,8 @@ export async function appendRowsToExcel(
     });
 
     if (!writeResponse.ok) {
-      const error = await writeResponse.text();
-      throw new Error(`Erro ao escrever no Excel: ${error}`);
+      console.error('Erro ao escrever no Excel:', writeResponse.status, await writeResponse.text());
+      throw new Error('Não foi possível gravar no Excel Online agora.');
     }
 
     return {
@@ -170,7 +170,7 @@ export async function appendRowsToExcel(
     console.error('Erro ao escrever no Excel Online:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Erro desconhecido ao escrever no Excel Online',
+      error: 'Não foi possível gravar no Excel Online agora.',
     };
   }
 }
