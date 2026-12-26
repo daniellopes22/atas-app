@@ -1,5 +1,24 @@
 # Pesquisa de Atas — Compras públicas
 
+## Por que este aplicativo existe
+
+Para aderir a uma Ata de Registro de Preços de outro órgão, o caminho usual do agente de contratação é pesquisar na transparência do [Contratos.gov.br](https://contratos.sistema.gov.br/transparencia), nas consultas de atas e itens de atas. Essa interface, porém, está constantemente fora do ar ou lenta — e, quando cai, a pesquisa para junto, mesmo os dados existindo.
+
+Este aplicativo busca a informação **direto na fonte**, pelas APIs e repositórios de dados abertos do Compras.gov.br e do PNCP, complementados por BrasilAPI, TCU e Portal da Transparência na triagem do fornecedor. Ele não substitui o Contratos.gov.br como registro oficial, não reserva saldo e não garante autorização do órgão gerenciador: é a rota alternativa de pesquisa e triagem quando a interface oficial não responde — e, quando responde, um jeito mais rápido de organizar o trabalho.
+
+## Especificação central
+
+Para cada item de ata, o aplicativo responde a três perguntas:
+
+1. **O órgão gerenciador permite adesão?** Aceite confirmado pela fonte, nunca presumido; por padrão, a lista mostra somente órgãos que permitem adesão.
+2. **Qual o quantitativo remanescente?** Saldo informado pelo Portal separado do teto legal teórico (50% por órgão e 200% no total, limitado pelo `maximoAdesao` da fonte quando informado).
+3. **Já há adesões autorizadas?** Quantidade aceita e órgãos aderentes, com situação de cada solicitação; pendência nunca é contada como aprovação.
+
+A pesquisa é ampla porque o CATMAT pode ser genérico demais — "computador", por exemplo — e o mesmo material pode estar espalhado em vários códigos. Por isso, o parâmetro principal é a **descrição com as especificações** procuradas (todos os termos precisam aparecer na descrição do item, varrendo várias páginas da fonte); **CATMAT/CATSER** vem em segundo lugar, como refinamento opcional; o **PDM** fica nos filtros avançados. Também são parâmetros: tipo de item (material/serviço), UASG gerenciadora, UF, esfera, vigência, CNPJ/CPF do fornecedor, modalidade e número da compra. Marca/modelo, link da ata no PNCP, link da compra/edital no PNCP e link da proposta no Comprasnet acompanham cada resultado quando a fonte os informa. Nos detalhes, o preço registrado é comparado à mediana de preços praticados do mesmo código, a pressão sobre o saldo (autorizadas, pendentes e empenhado) é explicitada, as unidades participantes e seus quantitativos são listados, o objeto da ata é exibido e há atalho para outras atas do mesmo fornecedor; a lista pode ser filtrada por atas vencendo em 30/60/90 dias.
+
+Como o projeto existe porque a ferramenta oficial cai, ele é honesto quando a fonte falha: lentidão não é indisponibilidade, falha não é saldo zero, ausência de resposta não é ausência de adesões e resultado parcial nunca se apresenta como confirmado.
+
+
 > **Estado da documentação:** este README descreve também melhorias realizadas localmente após a versão `v0.1.1`. Essas alterações de código e o pacote portátil mais recente ainda não foram publicados neste repositório ou em uma release. Para entender o que mudou e suas limitações, consulte [Consulta de adesão e saldo](./docs/ADESOES.md).
 
 Aplicação web local para apoiar a pesquisa de Atas de Registro de Preços no Compras.gov.br, revisar saldo legal de adesão e organizar resultados em planilhas. A ferramenta é destinada a equipes administrativas e não substitui análise do processo, documentos oficiais ou orientação jurídica.
@@ -16,17 +35,17 @@ A versão portátil é distribuída separadamente do código-fonte e não exige 
 
 O status do sistema faz uma verificação rápida das fontes externas. Se uma fonte não responder a tempo, o status fica **não confirmado**, não indisponível: ainda é possível tentar a pesquisa. O aplicativo portátil pode continuar aguardando a resposta da pesquisa, que também pode ser cancelada.
 
-A pesquisa permite escolher 10, 20, 50, 100 ou 500 itens por página; o padrão é 100 para reduzir a chance de uma página vazia após os filtros. Quantidades maiores podem demorar mais. No aplicativo portátil, a pesquisa aguarda a resposta do Portal e pode ser cancelada; na hospedagem web, o tempo é limitado. Palavra-chave (descrição, marca, número da ata ou controle PNCP), validade final, UF e esfera são filtrados na página recebida; consulte as páginas seguintes mesmo quando a atual estiver vazia. A ordenação também se limita à página carregada. A esfera vem do cadastro atual de órgãos vinculado à UASG, não necessariamente da situação histórica da ata. Se não for possível confirmá-la, o item é omitido e um aviso é exibido. O filtro de UF usa o cadastro atual de UASGs ativas, conservado em memória por até 24 horas; unidades sem código ou não ativas são excluídas.
+A pesquisa permite escolher 10, 20, 50, 100 ou 500 itens por página; o padrão é 100 para reduzir a chance de uma página vazia após os filtros. Quantidades maiores podem demorar mais. No aplicativo portátil, a pesquisa aguarda a resposta do Portal e pode ser cancelada; na hospedagem web, o tempo é limitado. Descrição/especificação varre várias páginas da fonte (a API não filtra por texto) e avisa quando a varredura é parcial; validade final, UF e esfera são aplicados aos itens encontrados. A ordenação também se limita à página carregada. A esfera vem do cadastro atual de órgãos vinculado à UASG, não necessariamente da situação histórica da ata. Se não for possível confirmá-la, o item é omitido e um aviso é exibido. O filtro de UF usa o cadastro atual de UASGs ativas, conservado em memória por até 24 horas; unidades sem código ou não ativas são excluídas.
 
 As consultas ao cadastro de UASGs são limitadas a duas simultâneas e repetidas em caso de indisponibilidade temporária. Se o cadastro vier incompleto ou não puder ser consultado, o filtro informa a falha em vez de apresentar uma lista incompleta como definitiva.
 
-Para consultar sugestões de CATMAT, digite uma descrição e clique em **Encontrar códigos para esta descrição**. O catálogo pode retornar nenhum resultado; são exibidos no máximo os primeiros 20 códigos. Ao selecionar um código, pesquise novamente. A busca por palavra sem selecionar código continua filtrando somente a página carregada, não o catálogo inteiro.
+Para consultar sugestões de CATMAT/CATSER, digite uma descrição e clique em **Encontrar códigos para esta descrição**. São exibidos no máximo os primeiros 20 códigos; selecionar um código apenas refina a pesquisa, sem descartar a descrição digitada, 
 
 O aplicativo consulta a data no Portal de Compras, no horário de Brasília, e a exibe no formulário; ela não é calculada a partir do relógio do computador. Se não conseguir confirmá-la, a pesquisa fica indisponível até uma nova tentativa. Uma data do computador muito incorreta pode impedir a verificação de certificados HTTPS e, nesse caso, precisará ser corrigida para restabelecer a conexão segura. Por padrão, a validade final procurada vai de um mês de calendário após a data consultada até um ano depois dessa data. Por exemplo, em 02/12/2026, o intervalo será 02/01/2027 a 02/01/2028. Os atalhos permitem pesquisar atas vigentes hoje ou que vencem nos próximos 90 dias. Em **Mais filtros**, ajuste o intervalo de início da vigência exigido pelo Portal; o padrão cobre os últimos 12 meses e pode excluir atas mais antigas ainda vigentes, inclusive ao usar os atalhos.
 
 Use o menu para ir à pesquisa, à seleção para planilha ou ao status. Ao abrir os detalhes, as abas separam o resumo, a descrição e marca, a regularidade do fornecedor e as adesões e empenhos; feche o painel para voltar à pesquisa. Na seção **Minhas Planilhas**, escolha a aba e clique em **Enviar para Planilha**. Entre na conta, escolha ou crie o arquivo e confirme o envio; caso existam possíveis duplicatas, escolha como tratá-las. A confirmação de sucesso oferece um link direto quando o provedor disponibiliza um endereço válido. Se o link Microsoft não estiver disponível, abra o arquivo pelo OneDrive ou SharePoint. A seleção de itens permanece neste navegador ao limpar a busca.
 
-Após a busca, o aplicativo consulta automaticamente o aceite de adesão e o saldo informados pelo Portal para a unidade gerenciadora, usando a ata, o item e a UASG dessa unidade. Não é necessário informar a UASG de quem pesquisa. Por padrão, são mostrados somente itens com aceite confirmado, inclusive quando o saldo é zero ou não foi informado. Desative **Somente itens que aceitam adesão** para examinar os demais, inclusive os não confirmados, e abra **Adesões/Empenhos** para tentar novamente. O filtro se aplica apenas à página recebida; consulte também as próximas páginas.
+Após a busca, o aplicativo consulta automaticamente o aceite de adesão e o saldo informados pelo Portal para a unidade gerenciadora, usando a ata, o item e a UASG dessa unidade. Não é necessário informar a UASG de quem pesquisa. Por padrão, são mostrados somente itens com aceite confirmado, inclusive quando o saldo é zero ou não foi informado. Desative **Somente órgãos que permitem adesão** para examinar os demais, inclusive os não confirmados, e abra **Adesões/Empenhos** para tentar novamente. O filtro se aplica apenas à página recebida; consulte também as próximas páginas.
 
 São feitas no máximo duas requisições simultâneas ao Portal, que pode demorar; o progresso e os itens não confirmados são indicados na página. A lista detalhada de adesões é consultada separadamente ao abrir **Adesões/Empenhos**, sem atrasar o saldo na pesquisa. Quando completa, apresenta a soma das quantidades aprovadas de todos os órgãos. A estimativa por aderente é apenas uma referência; não desconta adesões anteriores de um mesmo órgão. A ausência de informações não é tratada como zero, e HTTP 404 não comprova que não houve adesões. Consultas confirmadas ficam em cache por até duas horas; **Atualizar saldo agora** consulta novamente sem usar o cache.
 
@@ -236,7 +255,7 @@ A planilha anexada ao projeto pode servir como modelo operacional. Faça cópia 
 Requisito: Node.js compatível com Next.js 16 e npm.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 npm test
@@ -295,7 +314,7 @@ Contribuições são bem-vindas via Pull Request seguindo [`CONTRIBUTING.md`](./
 - **Planilha não aparece:** confirme provedor, permissões delegadas e arquivo no Drive/OneDrive correto.
 - **Aba não encontrada:** use um dos três nomes exatos.
 - **Saldo inesperado:** confira a consulta de adesões e confirme os dados com o órgão gerenciador; a informação pode estar incompleta ou desatualizada.
-- **`npm test` falha:** verifique se `vitest` está instalado (`npm install`) e rode `npx vitest run` para diagnóstico.
+- **`npm test` falha:** verifique se as dependências estão instaladas (`npm ci`) e rode `npx vitest run` para diagnóstico.
 
 ## Rotas internas
 
