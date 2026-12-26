@@ -9,6 +9,7 @@
  *   Google Drive (convertendo para Google Spreadsheet) ou OneDrive/SharePoint via Microsoft Graph.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { HttpGuardError, enforceRateLimit, enforceSameOrigin, readJsonBody } from '@/lib/httpGuard';
 import { Readable } from 'stream';
 import { getServerAccessToken } from '@/lib/serverAuth';
 import { createSpreadsheetSchema } from '@/lib/validation';
@@ -25,12 +26,14 @@ export const maxDuration = 60;
  */
 export async function POST(req: NextRequest) {
   try {
+    enforceRateLimit(req, 'criar-planilha', 10);
+    enforceSameOrigin(req);
     const accessToken = await getServerAccessToken(req);
     if (!accessToken) {
       return NextResponse.json({ error: 'Faça login para criar planilha.' }, { status: 401 });
     }
 
-    const parsed = createSpreadsheetSchema.safeParse(await req.json());
+    const parsed = createSpreadsheetSchema.safeParse(await readJsonBody(req));
     if (!parsed.success) {
       return NextResponse.json({ error: 'Dados inválidos para criação da planilha.' }, { status: 400 });
     }
@@ -89,10 +92,10 @@ export async function POST(req: NextRequest) {
       });
 
       if (!writeResponse.ok) {
-        const errorText = await writeResponse.text();
+        console.error('Erro ao criar no OneDrive:', writeResponse.status, await writeResponse.text());
         return NextResponse.json(
-          { error: `Erro ao criar no OneDrive: ${errorText}` },
-          { status: writeResponse.status },
+          { error: 'Não foi possível criar a planilha no OneDrive agora.' },
+          { status: 502 },
         );
       }
 
@@ -110,6 +113,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ error: 'Provedor inválido.' }, { status: 400 });
   } catch (error: unknown) {
+    if (error instanceof HttpGuardError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Erro ao criar planilha padrão:', error);
     return NextResponse.json(
       { error: 'Não foi possível criar a planilha padrão agora.' },
