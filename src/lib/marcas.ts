@@ -1,3 +1,7 @@
+/**
+ * @module lib/marcas
+ * Marca/modelo do item na pesquisa de preços, casando compra, item e fornecedor.
+ */
 import axios from 'axios';
 import { z } from 'zod';
 
@@ -31,6 +35,7 @@ export async function consultarMarca(query: MarcaQuery, signal?: AbortSignal): P
   let totalPages = 1;
   let expectedTotal: number | undefined;
   let received = 0;
+  const paginasVistas = new Set<string>();
   while (page <= totalPages) {
     const response = await axios.get('https://dadosabertos.compras.gov.br/modulo-pesquisa-preco/1_consultarMaterial', {
       params: { pagina: page, tamanhoPagina: size, tipo: 'codigoItemCatalogo', codigo: query.codigoCatmat, idCompra: query.idCompra },
@@ -42,6 +47,11 @@ export async function consultarMarca(query: MarcaQuery, signal?: AbortSignal): P
     expectedTotal = data.totalRegistros;
     totalPages = Math.max(data.totalPaginas, Math.ceil(data.totalRegistros / size));
     if (totalPages > maxPages) throw new Error('A consulta de marca retornou páginas demais para confirmar o resultado.');
+    const assinatura = JSON.stringify(data.resultado);
+    if (data.resultado.length > 0 && paginasVistas.has(assinatura)) {
+      throw new Error('A consulta de marca retornou dados incompletos.');
+    }
+    paginasVistas.add(assinatura);
     received += data.resultado.length;
     for (const row of data.resultado) {
       if (row.idCompraItem !== expectedItem ||
