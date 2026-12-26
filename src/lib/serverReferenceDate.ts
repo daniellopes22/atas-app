@@ -1,3 +1,7 @@
+/**
+ * @module lib/serverReferenceDate
+ * Data de referência confirmada no servidor.
+ */
 import axios from 'axios';
 import { randomUUID } from 'node:crypto';
 import { dateFromHttpHeader } from '@/lib/referenceDate';
