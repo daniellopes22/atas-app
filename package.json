@@ -22,22 +22,16 @@
     "release:major": "npm version major --no-git-tag-version"
   },
   "dependencies": {
-    "@azure/msal-browser": "^5.29.1",
-    "@hookform/resolvers": "^7.0.7",
-    "@microsoft/microsoft-graph-client": "^3.1.0",
-    "@tanstack/react-table": "^9.3.1",
     "axios": "^1.21.1",
     "clsx": "^2.1.1",
-    "date-fns": "^4.4.0",
     "exceljs": "^4.4.0",
     "googleapis": "^190.0.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.75.0",
     "next": "16.4.6",
-    "next-auth": "^5.0.0-beta.32",
+    "next-auth": "5.0.0-beta.32",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-hook-form": "^7.92.0",
     "tailwind-merge": "^3.7.1",
     "zod": "^4.6.7"
   },
