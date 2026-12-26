@@ -6,12 +6,13 @@
 'use client';
 
 import React from 'react';
+import { AdhesionBadge } from './AdhesionBadge';
 import { useState, useMemo } from 'react';
 import { ARPItem, SheetType, SelectedItems } from '@/types';
-import { convertToPncpAtaLink } from '@/lib/links';
+import { convertToPncpAtaLink, enrichWithPncpLinks } from '@/lib/links';
 import { itemSelectionKey } from '@/lib/itemSelection';
 import { daysUntil } from '@/lib/referenceDate';
-import { ChevronDown, ChevronUp, AlertCircle, Clock, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 
 /** Propriedades de {@link ResultsTable} */
 interface ResultsTableProps {
@@ -120,27 +121,9 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
         { key: 'numeroItemAta', label: 'Item' },
   ];
 
-  const getStatusBadge = (item: ARPItem) => {
-    const days = daysUntil(item.dataVigenciaFinal, referenceDate);
-    const vencido = days !== null && days < 0;
-    
-    if (vencido) {
-      return <span className="flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800"><XCircle className="w-3 h-3" /> Vencida</span>;
-    }
-    if (item.saldoAdesao?.statusValidacao === 'fallback_teto_legal' || item.saldoAdesao?.quantidadeAceitaCompleta === false) {
-      return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">Saldo não confirmado; revalidar</span>;
-    }
-    if (item.saldoAdesao?.indicador === 'esgotado') {
-      return <span className="flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800"><AlertCircle className="w-3 h-3" /> Esgotada</span>;
-    }
-    if (item.saldoAdesao?.indicador === 'reduzido') {
-      return <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900"><Clock className="w-3 h-3" /> Saldo Reduzido</span>;
-    }
-    if (item.saldoAdesao?.indicador === 'disponivel') {
-      return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-900">Saldo estimado: {item.saldoAdesao.saldoDisponivelOrgao}</span>;
-    }
-    return <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full text-xs">{balanceStatus[itemSelectionKey(item)] === 'loading' ? 'Consultando saldo...' : 'Saldo não confirmado'}</span>;
-  };
+  const getStatusBadge = (item: ARPItem) => (
+    <AdhesionBadge item={item} state={balanceStatus[itemSelectionKey(item)]} />
+  );
 
   const getRegularityBadge = (item: ARPItem) => {
     const cnpj = item.niFornecedor || '';
@@ -158,6 +141,7 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
           <input
             type="checkbox"
             id="select-all"
+            ref={element => { if (element) element.indeterminate = selectedCount > 0 && !allSelected; }}
             checked={allSelected}
             onChange={(e) => handleSelectAll(e.target.checked)}
             className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
@@ -184,15 +168,15 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
               {columns.map(col => (
                 <th
                   key={col.key}
-                  className="cursor-pointer px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 hover:bg-slate-100"
-                  onClick={() => handleSort(col.key as keyof ARPItem)}
+                  aria-sort={sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                  className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600"
                 >
-                  <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => handleSort(col.key as keyof ARPItem)} className="flex items-center gap-1 uppercase hover:text-slate-900">
                     {col.label}
                     {sortConfig?.key === col.key && (
                       sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />
                     )}
-                  </div>
+                  </button>
                 </th>
               ))}
               <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th>
@@ -211,14 +195,15 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
                   <tr
                     className={`${isSelected ? 'bg-blue-50' : index % 2 === 0 ? 'bg-white' : 'bg-slate-50'} transition-colors hover:bg-blue-50`}
                     onClick={(e) => {
-                      if ((e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'A') {
-                        handleRowSelect(itemKey, !isSelected);
-                      }
+                      const target = e.target as HTMLElement;
+                      if (target.closest('input, a, button') || window.getSelection()?.toString()) return;
+                      handleRowSelect(itemKey, !isSelected);
                     }}
                   >
                     <td className="px-3 py-2 text-center">
                       <input
                         type="checkbox"
+                        aria-label={`Selecionar item ${item.numeroItemAta} da ata ${item.numeroAta}`}
                         checked={isSelected}
                         onChange={(e) => {
                           e.stopPropagation();
@@ -250,6 +235,11 @@ export default function ResultsTable({ items, selectedItems, onSelectionChange, 
                               </div>
                             )}
                             <button onClick={(event) => { event.stopPropagation(); onOpenDetails(item); }} className="mt-1 text-xs font-semibold text-blue-800 hover:underline">Ver especificações completas</button>
+                            <span className="mt-1 flex flex-wrap gap-x-2 text-xs">
+                              {enrichWithPncpLinks(item).linkAtaPncp && <a href={enrichWithPncpLinks(item).linkAtaPncp} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()} className="font-medium text-blue-700 hover:underline">Ata no PNCP</a>}
+                              {enrichWithPncpLinks(item).linkEditalPncp && <a href={enrichWithPncpLinks(item).linkEditalPncp} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()} className="font-medium text-blue-700 hover:underline">Compra/edital no PNCP</a>}
+                              {enrichWithPncpLinks(item).linkPropostaItem && <a href={enrichWithPncpLinks(item).linkPropostaItem} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()} className="font-medium text-blue-700 hover:underline">Proposta no Comprasnet</a>}
+                            </span>
                           </div>
                         ) : col.key === 'dataVigenciaFinal' ? (
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${daysLeft === null ? 'bg-slate-100 text-slate-700' : daysLeft > 90 ? 'bg-emerald-100 text-emerald-900' : daysLeft >= 30 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-800'}`}>{daysLeft === null ? 'Não informada' : daysLeft < 0 ? 'Vencida' : `${daysLeft} dias`}</span>
