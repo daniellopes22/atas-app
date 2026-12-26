@@ -85,7 +85,7 @@ export async function exportStandardWorkbook(items: ARPItem[], type: SheetType):
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
       }
       if (currencyColumns[type].includes(columnIndex + 1)) cell.numFmt = currencyFormat;
-      if (quantityColumns[type].includes(columnIndex + 1)) cell.numFmt = '#,##0';
+      if (quantityColumns[type].includes(columnIndex + 1)) cell.numFmt = '#,##0.###';
 
       const contentWidth = String(value ?? '').length + 2;
       const column = worksheet.getColumn(columnIndex + 1);
@@ -171,7 +171,7 @@ export async function exportToExcel(
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
       }
       if (currencyColumns[type].includes(column)) cell.numFmt = currencyFormat;
-      if (quantityColumns[type].includes(column)) cell.numFmt = '#,##0';
+      if (quantityColumns[type].includes(column)) cell.numFmt = '#,##0.###';
     }
   });
 
@@ -218,13 +218,4 @@ export async function exportToExcel(
  * @param {Blob} blob - Conteúdo binário gerado por `exportToExcel`
  * @param {string} filename - Nome do arquivo exibido no diálogo de download
  */
-export function downloadExcel(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
+export { downloadBlob as downloadExcel } from './download';
