@@ -2,8 +2,7 @@
 
 import { useRef, useState } from 'react';
 import type { ARPItem, SheetType } from '@/types';
-import { downloadExcel } from '@/lib/excelExport';
-import { exportStandardWorkbook } from '@/lib/excelExport';
+import { downloadBlob as downloadExcel } from '@/lib/download';
 import { itemSelectionKey } from '@/lib/itemSelection';
 import type { ExistingSheetIssue } from '@/lib/existingSheetIdentity';
 
@@ -102,10 +101,12 @@ export default function ExistingSpreadsheetUpdate({
           suggestedName: 'Controle-de-Atas.xlsx',
           types: [{ description: 'Planilha Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
         });
+        const { exportStandardWorkbook } = await import('@/lib/excelExport');
         const blob = await exportStandardWorkbook(items, sheetType);
         await writeFile(handle, blob);
         setMessage('Nova planilha criada e salva no local escolhido.');
       } else {
+        const { exportStandardWorkbook } = await import('@/lib/excelExport');
         const blob = await exportStandardWorkbook(items, sheetType);
         downloadExcel(blob, 'Controle-de-Atas.xlsx');
         setMessage('Nova planilha criada. Escolha onde salvar o arquivo baixado.');
