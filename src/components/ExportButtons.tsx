@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { ARPItem, ConnectedSpreadsheet, SheetType } from '@/types';
 import { mapToConsumoRow, mapToPermanenteRow, mapToContratoRow } from '@/lib/sheetMapping';
-import { downloadExcel } from '@/lib/excelExport';
+import { downloadBlob as downloadExcel } from '@/lib/download';
 import { Download, Clipboard, Check, Loader2, AlertCircle, FileSpreadsheet, X, ChevronDown } from 'lucide-react';
 import ExistingSpreadsheetUpdate from './ExistingSpreadsheetUpdate';
 
