@@ -18,7 +18,7 @@ import { FornecedorContato } from '@/types';
  * @returns {string} Texto seguro para gravação em célula
  */
 export function sanitizeSpreadsheetText(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /^\s*[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
 function saldoConfirmado(item: ARPItem): boolean {
@@ -28,6 +28,7 @@ function saldoConfirmado(item: ARPItem): boolean {
 
 function statusSaldo(item: ARPItem): string {
   const saldo = item.saldoAdesao;
+  if (saldo?.aceitaAdesao === false) return 'Não permite adesão';
   if (saldo?.indicador === 'vencido') return 'Vencido';
   if (!saldoConfirmado(item)) return 'Saldo não confirmado';
   return saldo?.indicador === 'esgotado' ? 'Esgotado' : saldo?.indicador === 'reduzido' ? 'Saldo Reduzido' : 'Disponível';
@@ -48,8 +49,8 @@ export function mapToConsumoRow(item: ARPItem, rowIndex: number, contato?: Forne
   const quant = `=O${rowIndex}`;
   const valorTotalAta = `=F${rowIndex}*D${rowIndex}`;
   const diferenca = `=IFERROR((F${rowIndex}-E${rowIndex})/E${rowIndex},"")`;
-  const quantDispAdesao = `=N${rowIndex}/2`;
-  const saldoAdesao = `=IF(P${rowIndex}="","",IF(P${rowIndex}>=O${rowIndex},N${rowIndex}-P${rowIndex},IF(P${rowIndex}<=O${rowIndex},O${rowIndex},"")))`;
+  const quantDispAdesao = `=ROUNDDOWN(N${rowIndex}/2,0)`;
+  const saldoAdesao = `=IF(P${rowIndex}="","",MAX(0,MIN(O${rowIndex},2*N${rowIndex}-P${rowIndex})))`;
   
   const contatoFormatado = formatContatoPlanilha(contato || withSaldo.contatoFornecedor || {
     cnpj: withSaldo.niFornecedor || '',
@@ -69,7 +70,7 @@ export function mapToConsumoRow(item: ARPItem, rowIndex: number, contato?: Forne
     pregao: sanitizeSpreadsheetText(item.numeroCompra),
     numAta: sanitizeSpreadsheetText(item.numeroAta),
     item: item.numeroItem ? item.numeroItemAta : '',
-    validadeAta: item.dataVigenciaFinal.split('T')[0],
+    validadeAta: sanitizeSpreadsheetText(item.dataVigenciaFinal.split('T')[0]),
     quantAta: item.quantidadeAta,
     quantDispAdesao,
     autorizados: saldoConfirmado(withSaldo) ? withSaldo.saldoAdesao?.quantidadeAutorizada ?? '' : '',
@@ -116,7 +117,7 @@ export function mapToPermanenteRow(item: ARPItem, rowIndex: number, contato?: Fo
     pregao: sanitizeSpreadsheetText(item.numeroCompra),
     numAta: sanitizeSpreadsheetText(item.numeroAta),
     item: item.numeroItem ? item.numeroItemAta.toString() : '',
-    validadeAta: item.dataVigenciaFinal.split('T')[0],
+    validadeAta: sanitizeSpreadsheetText(item.dataVigenciaFinal.split('T')[0]),
     processoSipac: '',
     contato: sanitizeSpreadsheetText(contatoFormatado),
     status: statusSaldo(withSaldo),
@@ -144,8 +145,8 @@ export function mapToContratoRow(item: ARPItem, rowIndex: number, contato?: Forn
   const enriched = enrichWithPncpLinks(item);
   const withSaldo = enriched;
   
-  const quantDispAdesao = `=K${rowIndex}/2`;
-  const saldoAdesao = `=IF(M${rowIndex}="","",IF(M${rowIndex}>=L${rowIndex},K${rowIndex}-M${rowIndex},IF(M${rowIndex}<=L${rowIndex},L${rowIndex},"")))`;
+  const quantDispAdesao = `=ROUNDDOWN(K${rowIndex}/2,0)`;
+  const saldoAdesao = `=IF(M${rowIndex}="","",MAX(0,MIN(L${rowIndex},2*K${rowIndex}-M${rowIndex})))`;
   
   const contatoFormatado = formatContatoPlanilha(contato || withSaldo.contatoFornecedor || {
     cnpj: withSaldo.niFornecedor || '',
@@ -162,7 +163,7 @@ export function mapToContratoRow(item: ARPItem, rowIndex: number, contato?: Forn
     pregao: sanitizeSpreadsheetText(item.numeroCompra),
     numAta: sanitizeSpreadsheetText(item.numeroAta),
     item: item.numeroItem ? item.numeroItemAta.toString() : '',
-    validadeAta: item.dataVigenciaFinal.split('T')[0],
+    validadeAta: sanitizeSpreadsheetText(item.dataVigenciaFinal.split('T')[0]),
     quantAta: item.quantidadeAta,
     quantDispAdesao,
     autorizados: saldoConfirmado(withSaldo) ? withSaldo.saldoAdesao?.quantidadeAutorizada ?? '' : '',
