@@ -33,7 +33,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
   const [isLoading, setIsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [newSheetTitle, setNewSheetTitle] = useState('Controle de Atas - 2026');
+  const [newSheetTitle, setNewSheetTitle] = useState(`Controle de Atas - ${new Date().getFullYear()}`);
 
   const normalizedProvider: 'google' | 'microsoft' = provider === 'google' ? 'google' : 'microsoft';
 
@@ -102,7 +102,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col">
+      <div role="dialog" aria-modal="true" aria-label="Selecionar planilha" className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b">
           <h2 className="text-lg font-semibold text-gray-900">
@@ -110,6 +110,8 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
           </h2>
           <button
             onClick={onClose}
+            aria-label="Fechar"
+            autoFocus
             className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
           >
             <X className="w-5 h-5 text-gray-600" />
@@ -118,7 +120,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
 
         {/* Error */}
         {error && (
-          <div className="p-4 bg-red-50 border-b border-red-200 text-red-800 text-sm">
+          <div role="alert" className="p-4 bg-red-50 border-b border-red-200 text-red-800 text-sm">
             {error}
           </div>
         )}
@@ -129,7 +131,7 @@ export default function SpreadsheetPicker({ onSelect, onClose, provider, onCreat
             <div className="text-center py-12">
               <FileSpreadsheet className="w-12 h-12 text-gray-300 mx-auto mb-3" />
               <p className="text-gray-500">Nenhuma planilha encontrada</p>
-              <p className="text-sm text-gray-400 mt-1">
+              <p className="text-sm text-gray-600 mt-1">
                 {provider === 'google'
                   ? 'O seletor mostra apenas arquivos autorizados anteriormente para este aplicativo.'
                   : 'Coloque o arquivo .xlsx na raiz do OneDrive corporativo e tente novamente.'}
